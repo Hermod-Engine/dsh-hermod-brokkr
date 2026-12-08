@@ -1,0 +1,141 @@
+import {
+  defineTool,
+  type ToolDefinition,
+  type ValueSchemaSpec,
+} from '@deepseek-ai/dsh-tools'
+import type { BrokkrResult } from './evidence.js'
+import type { BrokkrService } from './service.js'
+
+export interface BrokkrToolDeps {
+  service: BrokkrService
+}
+
+const BROKKR_RESULT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    passed: { type: 'boolean', required: true },
+    tool: { type: 'string', required: true },
+    library_version: { type: 'string', required: true },
+    evidence: {
+      type: 'array',
+      required: true,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          kind: { type: 'string', required: true },
+          detail: { type: 'string', required: true },
+        },
+      },
+    },
+    errors: {
+      type: 'array',
+      required: true,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          code: { type: 'string', required: true },
+          message: { type: 'string', required: true },
+        },
+      },
+    },
+    details: { type: 'object', required: true, additionalProperties: true },
+  },
+} as const satisfies ValueSchemaSpec
+
+function renderBrokkrResult(
+  _args: unknown,
+  value: BrokkrResult,
+): { type: 'text'; text: string }[] {
+  const codes = value.errors.map((error) => error.code).join(', ')
+  if (value.passed) {
+    return [
+      {
+        type: 'text',
+        text: `PASS ${value.tool}: ${value.evidence.length} evidence item(s); library_version=${value.library_version}.`,
+      },
+    ]
+  }
+  return [
+    {
+      type: 'text',
+      text: `FAIL ${value.tool}: ${value.errors.length} error(s)${codes ? ` [${codes}]` : ''}; library_version=${value.library_version}.`,
+    },
+  ]
+}
+
+export function createPlatformIoProbeTool(deps: BrokkrToolDeps): ToolDefinition {
+  return defineTool({
+    name: 'brokkr_platformio_probe',
+    description:
+      'Probe the local PlatformIO Core install and return structured evidence. A missing PlatformIO install is reported as PIO_MISSING, never a crash.',
+    parameters: {
+      pioPath: {
+        type: 'string',
+        description:
+          'Explicit PlatformIO executable. When set it must exist; defaults to plugin config, PLATFORMIO_PATH, then platform install paths.',
+      },
+    },
+    output: {
+      schema: BROKKR_RESULT_SCHEMA,
+      render: renderBrokkrResult,
+    },
+    async execute(args, exec) {
+      return await deps.service.probe(
+        args.pioPath === undefined ? {} : { pioPath: args.pioPath },
+        exec.signal,
+      )
+    },
+  })
+}
+
+export function createFirmwareBuildTool(deps: BrokkrToolDeps): ToolDefinition {
+  return defineTool({
+    name: 'brokkr_firmware_build',
+    description:
+      'Build one PlatformIO project (`pio run`) and return structured evidence: exit code, duration, error lines, and firmware artifacts under .pio/build/<env>. Telemetry and progress bars are disabled; no network access is initiated beyond what PlatformIO itself downloads.',
+    parameters: {
+      projectDir: {
+        type: 'string',
+        required: true,
+        description: 'Absolute project directory containing platformio.ini.',
+      },
+      environment: {
+        type: 'string',
+        description: 'PlatformIO environment name; must be declared in platformio.ini.',
+      },
+      clean: {
+        type: 'boolean',
+        description: 'Run `pio run -t clean` before building.',
+      },
+      timeoutSeconds: {
+        type: 'integer',
+        description: 'Per-invocation timeout; default 600, maximum 1800.',
+      },
+      pioPath: {
+        type: 'string',
+        description: 'Explicit PlatformIO executable; overrides plugin config.',
+      },
+    },
+    output: {
+      schema: BROKKR_RESULT_SCHEMA,
+      render: renderBrokkrResult,
+    },
+    async execute(args, exec) {
+      return await deps.service.buildFirmware(
+        {
+          projectDir: args.projectDir,
+          ...(args.environment === undefined ? {} : { environment: args.environment }),
+          ...(args.clean === undefined ? {} : { clean: args.clean }),
+          ...(args.timeoutSeconds === undefined
+            ? {}
+            : { timeoutSeconds: args.timeoutSeconds }),
+          ...(args.pioPath === undefined ? {} : { pioPath: args.pioPath }),
+        },
+        exec.signal,
+      )
+    },
+  })
+}

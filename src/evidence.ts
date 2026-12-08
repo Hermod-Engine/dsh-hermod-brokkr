@@ -1,0 +1,148 @@
+/**
+ * The shared Brokkr evidence contract.
+ *
+ * Every executor script prints one JSON object with these fields. Heimdall and
+ * Kvasir consume the same envelope shape from every executor, so the Node side
+ * validates the contract instead of trusting exit codes or prose.
+ */
+
+export type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | JsonValue[]
+  | { [key: string]: JsonValue }
+
+export interface BrokkrEvidenceItem {
+  kind: string
+  detail: string
+}
+
+export interface BrokkrError {
+  code: string
+  message: string
+}
+
+export interface BrokkrResult {
+  passed: boolean
+  tool: string
+  library_version: string
+  evidence: BrokkrEvidenceItem[]
+  errors: BrokkrError[]
+  details: Record<string, JsonValue>
+}
+
+export class BrokkrContractError extends Error {
+  readonly code = 'BROKKR_INVALID_EVIDENCE'
+
+  constructor(message: string) {
+    super(message)
+    this.name = 'BrokkrContractError'
+  }
+}
+
+export function isJsonValue(value: unknown): value is JsonValue {
+  if (value === null) return true
+  switch (typeof value) {
+    case 'string':
+    case 'boolean':
+      return true
+    case 'number':
+      return Number.isFinite(value)
+    case 'object': {
+      if (Array.isArray(value)) return value.every(isJsonValue)
+      return Object.values(value as Record<string, unknown>).every(isJsonValue)
+    }
+    default:
+      return false
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function parseEvidence(value: unknown): BrokkrEvidenceItem[] {
+  if (!Array.isArray(value)) {
+    throw new BrokkrContractError('evidence must be an array.')
+  }
+  return value.map((item, index) => {
+    if (!isRecord(item) || !isNonEmptyString(item.kind) || typeof item.detail !== 'string') {
+      throw new BrokkrContractError(`evidence[${index}] must be {kind, detail}.`)
+    }
+    return { kind: item.kind, detail: item.detail }
+  })
+}
+
+function parseErrors(value: unknown): BrokkrError[] {
+  if (!Array.isArray(value)) {
+    throw new BrokkrContractError('errors must be an array.')
+  }
+  return value.map((item, index) => {
+    if (!isRecord(item) || !isNonEmptyString(item.code) || typeof item.message !== 'string') {
+      throw new BrokkrContractError(`errors[${index}] must be {code, message}.`)
+    }
+    return { code: item.code, message: item.message }
+  })
+}
+
+function parseDetails(value: unknown): Record<string, JsonValue> {
+  if (!isRecord(value)) {
+    throw new BrokkrContractError('details must be an object.')
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    if (!isJsonValue(entry)) {
+      throw new BrokkrContractError(`details.${key} is not lossless JSON.`)
+    }
+  }
+  return value as Record<string, JsonValue>
+}
+
+/** Validate one script payload against the shared executor contract. */
+export function parseBrokkrResult(value: unknown): BrokkrResult {
+  if (!isRecord(value)) {
+    throw new BrokkrContractError('Script output must be a JSON object.')
+  }
+  if (typeof value.passed !== 'boolean') {
+    throw new BrokkrContractError('passed must be a boolean.')
+  }
+  if (!isNonEmptyString(value.tool)) {
+    throw new BrokkrContractError('tool must be a non-empty string.')
+  }
+  if (!isNonEmptyString(value.library_version)) {
+    throw new BrokkrContractError('library_version must be a non-empty string.')
+  }
+  return {
+    passed: value.passed,
+    tool: value.tool,
+    library_version: value.library_version,
+    evidence: parseEvidence(value.evidence),
+    errors: parseErrors(value.errors),
+    details: parseDetails(value.details ?? {}),
+  }
+}
+
+/** Build a structured result for transport-level failures (spawn, timeout, ...). */
+export function runnerFailureResult(
+  tool: string,
+  code: string,
+  message: string,
+  detail?: string,
+): BrokkrResult {
+  return {
+    passed: false,
+    tool,
+    library_version: 'unknown',
+    evidence: [
+      { kind: 'runner', detail: message },
+      ...(detail === undefined ? [] : [{ kind: 'runner_stderr', detail }]),
+    ],
+    errors: [{ code, message }],
+    details: {},
+  }
+}

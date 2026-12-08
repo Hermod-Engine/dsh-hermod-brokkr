@@ -1,0 +1,287 @@
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import type { Context } from '@deepseek-ai/cordis'
+import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { apply } from '../src/index.js'
+import type { Config } from '../src/config.js'
+import type { BrokkrResult } from '../src/evidence.js'
+
+const SCRIPTS_DIR = fileURLToPath(new URL('../scripts', import.meta.url))
+const VENV_PIO = fileURLToPath(
+  new URL(
+    process.platform === 'win32' ? '../.venv/Scripts/pio.exe' : '../.venv/bin/pio',
+    import.meta.url,
+  ),
+)
+const PIO = process.env.BROKKR_TEST_PIO ?? (existsSync(VENV_PIO) ? VENV_PIO : undefined)
+const itPosix = process.platform === 'win32' ? it.skip : it
+
+const DEFAULT_PYTHON =
+  process.env.BROKKR_TEST_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3')
+
+function makeConfig(overrides: Partial<Config> = {}): Config {
+  return {
+    pythonPath: DEFAULT_PYTHON,
+    scriptsDir: SCRIPTS_DIR,
+    timeoutMs: 30_000,
+    maxOutputBytes: 4_194_304,
+    platformIoPath: '',
+    ...overrides,
+  }
+}
+
+interface ExecutorEvent {
+  executor: string
+  tool: string
+  passed: boolean
+  errors: { code: string }[]
+}
+
+function setup(overrides: Partial<Config> = {}): {
+  tools: ToolDefinition[]
+  events: ExecutorEvent[]
+} {
+  const tools: ToolDefinition[] = []
+  const events: ExecutorEvent[] = []
+  const ctx = {
+    tools: {
+      register(definition: ToolDefinition) {
+        tools.push(definition)
+        return () => {
+          tools.splice(tools.indexOf(definition), 1)
+        }
+      },
+    },
+    effect(setupEffect: () => () => void) {
+      return setupEffect()
+    },
+    provide() {
+      return () => {}
+    },
+    logger: () => ({
+      error() {},
+      warn() {},
+      info() {},
+      debug() {},
+    }),
+    emit(eventName: string, event: ExecutorEvent) {
+      if (eventName === 'hermod/executor-result') events.push(event)
+    },
+  } as unknown as Context
+
+  apply(ctx, makeConfig(overrides))
+  return { tools, events }
+}
+
+function exec(): ToolRunContext {
+  return { signal: new AbortController().signal } as unknown as ToolRunContext
+}
+
+function tool(tools: ToolDefinition[], name: string): ToolDefinition {
+  const found = tools.find((entry) => entry.name === name)
+  if (found === undefined) throw new Error(`tool ${name} not registered`)
+  return found
+}
+
+function projectDir(ini: string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'brokkr-project-'))
+  writeFileSync(join(dir, 'platformio.ini'), ini, 'utf8')
+  return dir
+}
+
+function fakePio(body: string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'brokkr-pio-'))
+  const path = join(dir, 'pio')
+  writeFileSync(path, `#!/bin/sh\n${body}\n`, 'utf8')
+  chmodSync(path, 0o755)
+  return path
+}
+
+const SUCCESS_PIO = `
+dir="."
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-d" ]; then dir="$arg"; fi
+  prev="$arg"
+done
+mkdir -p "$dir/.pio/build/fake"
+printf 'fake-firmware' > "$dir/.pio/build/fake/firmware.bin"
+exit 0
+`
+
+const FAILURE_PIO = `
+echo "error: unknown board 'fake'" >&2
+exit 1
+`
+
+describe('Brokkr tools', () => {
+  it('registers the probe and build tools and emits executor results', async () => {
+    const { tools, events } = setup()
+    expect(tools.map((entry) => entry.name).sort()).toEqual([
+      'brokkr_firmware_build',
+      'brokkr_platformio_probe',
+    ])
+    expect(tools.every((entry) => entry.description.length > 0)).toBe(true)
+
+    const probe = tool(tools, 'brokkr_platformio_probe')
+    const result = (await probe.execute({}, exec())) as BrokkrResult
+    expect(typeof result.passed).toBe('boolean')
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      executor: 'brokkr',
+      tool: 'brokkr_platformio_probe',
+      passed: result.passed,
+    })
+  })
+
+  it('reports a missing explicit PlatformIO path as PIO_MISSING', async () => {
+    const { tools } = setup()
+    const probe = tool(tools, 'brokkr_platformio_probe')
+    const missing = (await probe.execute(
+      { pioPath: join(tmpdir(), 'definitely-not-pio') },
+      exec(),
+    )) as BrokkrResult
+    expect(missing.passed).toBe(false)
+    expect(missing.errors[0]?.code).toBe('PIO_MISSING')
+
+    const build = tool(tools, 'brokkr_firmware_build')
+    const project = projectDir('[env:fake]\nplatform = native\n')
+    const result = (await build.execute(
+      { projectDir: project, pioPath: join(tmpdir(), 'definitely-not-pio') },
+      exec(),
+    )) as BrokkrResult
+    expect(result.passed).toBe(false)
+    expect(result.errors[0]?.code).toBe('PIO_MISSING')
+  })
+
+  it('accepts the real PlatformIO install when present', async () => {
+    const { tools } = setup(PIO === undefined ? {} : { platformIoPath: PIO })
+    const probe = tool(tools, 'brokkr_platformio_probe')
+    const result = (await probe.execute({}, exec())) as BrokkrResult
+    if (PIO === undefined) {
+      expect(result.passed).toBe(false)
+      expect(result.errors[0]?.code).toBe('PIO_MISSING')
+      return
+    }
+    expect(result.passed).toBe(true)
+    expect(String(result.details.pioPath)).toBe(PIO)
+    expect(String(result.details.pioVersion)).toMatch(/^\d+\.\d+/)
+  })
+
+  it('validates build input before touching PlatformIO', async () => {
+    const { tools } = setup()
+    const build = tool(tools, 'brokkr_firmware_build')
+
+    const empty = (await build.execute({ projectDir: '' }, exec())) as BrokkrResult
+    expect(empty.errors[0]?.code).toBe('INVALID_BUILD_INPUT')
+
+    const missing = (await build.execute(
+      { projectDir: join(tmpdir(), 'brokkr-no-such-project') },
+      exec(),
+    )) as BrokkrResult
+    expect(missing.errors[0]?.code).toBe('PROJECT_NOT_FOUND')
+
+    const noConfig = mkdtempSync(join(tmpdir(), 'brokkr-empty-'))
+    const config = (await build.execute({ projectDir: noConfig }, exec())) as BrokkrResult
+    expect(config.errors[0]?.code).toBe('CONFIG_MISSING')
+
+    const project = projectDir('[env:fake]\nplatform = native\n')
+    const unknownEnv = (await build.execute(
+      { projectDir: project, environment: 'other' },
+      exec(),
+    )) as BrokkrResult
+    expect(unknownEnv.errors[0]?.code).toBe('ENVIRONMENT_NOT_FOUND')
+
+    const invalidEnv = (await build.execute(
+      { projectDir: project, environment: '../escape' },
+      exec(),
+    )) as BrokkrResult
+    expect(invalidEnv.errors[0]?.code).toBe('INVALID_BUILD_INPUT')
+
+    const invalidTimeout = (await build.execute(
+      { projectDir: project, timeoutSeconds: 0 },
+      exec(),
+    )) as BrokkrResult
+    expect(invalidTimeout.errors[0]?.code).toBe('INVALID_BUILD_INPUT')
+  })
+
+  itPosix('builds through pio and reports artifact bytes', async () => {
+    const { tools, events } = setup()
+    const project = projectDir('[env:fake]\nplatform = native\n')
+    const build = tool(tools, 'brokkr_firmware_build')
+
+    const result = (await build.execute(
+      { projectDir: project, environment: 'fake', clean: false, pioPath: fakePio(SUCCESS_PIO) },
+      exec(),
+    )) as BrokkrResult
+
+    expect(result.passed).toBe(true)
+    expect(result.details.exitCode).toBe(0)
+    const artifacts = result.details.artifacts as { name: string; bytes: number }[]
+    expect(artifacts).toEqual([
+      expect.objectContaining({ environment: 'fake', name: 'firmware.bin', bytes: 13 }),
+    ])
+    expect(events.at(-1)).toMatchObject({
+      executor: 'brokkr',
+      tool: 'brokkr_firmware_build',
+      passed: true,
+    })
+  })
+
+  itPosix('surfaces PlatformIO error lines as FIRMWARE_BUILD_FAILED', async () => {
+    const { tools } = setup()
+    const project = projectDir('[env:fake]\nplatform = native\n')
+    const build = tool(tools, 'brokkr_firmware_build')
+
+    const result = (await build.execute(
+      { projectDir: project, environment: 'fake', pioPath: fakePio(FAILURE_PIO) },
+      exec(),
+    )) as BrokkrResult
+
+    expect(result.passed).toBe(false)
+    expect(result.details.exitCode).toBe(1)
+    expect(result.errors[0]).toMatchObject({
+      code: 'FIRMWARE_BUILD_FAILED',
+      message: "error: unknown board 'fake'",
+    })
+  })
+
+  itPosix('runs clean before the build when requested', async () => {
+    const { tools } = setup()
+    const project = projectDir('[env:fake]\nplatform = native\n')
+    const log = join(mkdtempSync(join(tmpdir(), 'brokkr-log-')), 'args.txt')
+    const pio = fakePio(`
+echo "$@" >> "${log}"
+${SUCCESS_PIO}
+`)
+    const build = tool(tools, 'brokkr_firmware_build')
+
+    const result = (await build.execute(
+      { projectDir: project, environment: 'fake', clean: true, pioPath: pio },
+      exec(),
+    )) as BrokkrResult
+
+    expect(result.passed).toBe(true)
+    expect(result.details.cleanResult).toMatchObject({ exitCode: 0 })
+    const calls = readFileSync(log, 'utf8')
+      .trim()
+      .split('\n')
+      .filter((line) => line.includes('run'))
+    expect(calls).toHaveLength(2)
+    expect(calls[0]).toContain('-t clean')
+    expect(calls[1]).not.toContain('-t clean')
+  })
+})
+
+describe('Brokkr config', () => {
+  it('defaults to a build-sized timeout and byte cap', async () => {
+    const { Config } = await import('../src/config.js')
+    const resolved = Config({} as never) as Config
+    expect(resolved.timeoutMs).toBe(600_000)
+    expect(resolved.maxOutputBytes).toBe(4_194_304)
+    expect(resolved.platformIoPath).toBe(process.env.PLATFORMIO_PATH ?? '')
+  })
+})

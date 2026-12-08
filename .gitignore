@@ -1,0 +1,10 @@
+node_modules/
+lib/
+coverage/
+__pycache__/
+*.tsbuildinfo
+.DS_Store
+
+.venv/
+.pio/
+*.tgz
