@@ -10,6 +10,12 @@ Hermod firmware executor. Node.js only handles DSH plugin lifecycle, parameter v
 
 Brokkr is the dwarf smith in Norse mythology who, together with Eitri, forged Thor's hammer, corresponding to the firmware build step that "actually makes the electronic design run".
 
+## Architecture
+
+[![Brokkr firmware build pipeline](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-brokkr/main/docs/diagrams/firmware-pipeline.en.svg)](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-brokkr/main/docs/diagrams/firmware-pipeline.en.svg)
+
+*PlatformIO is located in a fixed probe order, invoked with argv, and every build returns artifacts and structured errors.*
+
 ## Current status (M22-A: PlatformIO executor)
 
 | Tool | Purpose | Dependency |

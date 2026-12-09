@@ -10,6 +10,12 @@ Hermod 固件执行器。Node.js 只负责 DSH 插件生命周期、参数校验
 
 Brokkr 是北欧神话中与 Eitri 一起铸造雷神之锤的矮人匠师，对应“让电子设计真正跑起来”的固件构建环节。
 
+## 架构
+
+[![Brokkr 固件构建流水线](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-brokkr/main/docs/diagrams/firmware-pipeline.zh.svg)](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-brokkr/main/docs/diagrams/firmware-pipeline.zh.svg)
+
+*按固定顺序探测 PlatformIO，以 argv 调用，每次构建返回产物与结构化错误。*
+
 ## 当前状态（M22-A：PlatformIO 执行器）
 
 | 工具 | 作用 | 依赖 |

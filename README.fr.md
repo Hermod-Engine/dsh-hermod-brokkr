@@ -10,6 +10,12 @@ Exécuteur de micrologiciel Hermod. Node.js ne gère que le cycle de vie du plug
 
 Brokkr est le forgeron nain de la mythologie nordique qui, avec Eitri, a forgé le marteau de Thor ; il correspond à l'étape de compilation du micrologiciel qui « fait réellement tourner la conception électronique ».
 
+## Architecture
+
+[![Pipeline de compilation micrologiciel Brokkr](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-brokkr/main/docs/diagrams/firmware-pipeline.fr.svg)](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-brokkr/main/docs/diagrams/firmware-pipeline.fr.svg)
+
+*PlatformIO est localisé dans un ordre fixe, invoqué via argv, et chaque compilation renvoie artefacts et erreurs structurées.*
+
 ## État actuel (M22-A : exécuteur PlatformIO)
 
 | Outil | Rôle | Dépendance |
