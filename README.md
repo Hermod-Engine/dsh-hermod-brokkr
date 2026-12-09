@@ -102,5 +102,5 @@ pnpm build
 
 ## 后续
 
-- Heimdall `firmware.check` 目前只校验 `hermod.firmware.json` 清单；下一步可把 `brokkr_firmware_build` 作为固件门禁证据（`hermodFirmware` 服务已就绪）。
+- Heimdall 的 `firmware.build` 与 `debug` 阶段固件证据已接入 Brokkr（`hermodFirmware` 服务）：清单/引脚检查通过后执行 `pio run`，结果写入 `contract.firmwareBuildResult` 并参与门禁。
 - 烧录/调试（`pio run -t upload`、`pio device monitor`）需要显式授权与真实设备，暂不暴露为模型工具。
