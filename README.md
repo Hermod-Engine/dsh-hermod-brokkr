@@ -1,19 +1,25 @@
+<p align="center"><img src="https://raw.githubusercontent.com/Hermod-Engine/.github/main/docs/portal/assets/hermod.jpeg" alt="Hermod logo" width="96" height="96"></p>
+
 # dsh-hermod-brokkr
 
-Hermod 固件执行器。Node.js 只负责 DSH 插件生命周期、参数校验与子进程 I/O；PlatformIO 调用与构建证据解析都在 `scripts/*.py` 中完成，通过 stdin 接收 JSON、stdout 返回唯一 JSON 证据对象。
+[English](README.md) · [中文](README.zh.md) · [Français](README.fr.md)
 
-Brokkr 是北欧神话中与 Eitri 一起铸造雷神之锤的矮人匠师，对应“让电子设计真正跑起来”的固件构建环节。
+> Pre-release: Hermod 0.1.0 is not yet published to npm; the beta installs from local tarballs.
 
-## 当前状态（M22-A：PlatformIO 执行器）
+Hermod firmware executor. Node.js only handles DSH plugin lifecycle, parameter validation and subprocess I/O; PlatformIO invocation and build evidence parsing are both done in `scripts/*.py`, which receive JSON via stdin and return a single JSON evidence object via stdout.
 
-| 工具 | 作用 | 依赖 |
+Brokkr is the dwarf smith in Norse mythology who, together with Eitri, forged Thor's hammer, corresponding to the firmware build step that "actually makes the electronic design run".
+
+## Current status (M22-A: PlatformIO executor)
+
+| Tool | Purpose | Dependency |
 |---|---|---|
-| `brokkr_platformio_probe` | 探测 PlatformIO Core（路径/版本/Python/平台）；缺失返回结构化 `PIO_MISSING` | 无 |
-| `brokkr_firmware_build` | 对 PlatformIO 工程执行 `pio run`（可选 clean），返回退出码、耗时、错误行与 `.pio/build/<env>` 固件产物 | PlatformIO（可选） |
+| `brokkr_platformio_probe` | Probes PlatformIO Core (path/version/Python/platform); returns structured `PIO_MISSING` when missing | None |
+| `brokkr_firmware_build` | Runs `pio run` on a PlatformIO project (optionally clean), returning exit code, duration, error lines and `.pio/build/<env>` firmware artifacts | PlatformIO (optional) |
 
-本机已在仓库内 `.venv` 安装 PlatformIO Core 6.2.0（Python 3.14.7），并用最小 `native` 工程实机验证：`pio run -e native` 13.0 s 通过，产物 `program` 33,432 B。
+On this machine, PlatformIO Core 6.2.0 (Python 3.14.7) has been installed in the repository's `.venv`, and verified on a minimal `native` project: `pio run -e native` passed in 13.0 s, artifact `program` 33,432 B.
 
-## 安装 PlatformIO
+## Installing PlatformIO
 
 ```bash
 cd dsh-hermod-brokkr
@@ -22,19 +28,19 @@ python3 -m venv .venv
 .venv/bin/pio --version              # PlatformIO Core, version 6.2.0
 ```
 
-脚本的探测顺序：
+The script's probe order:
 
-1. 工具参数 `pioPath` / 插件配置 `platformIoPath`（显式路径，缺失即报错，不回退）
-2. 环境变量 `PLATFORMIO_PATH`
-3. 本仓库 `.venv`（本地开发）
-4. `~/.platformio/penv`（PlatformIO 安装器）
-5. `PATH`、`/usr/local/bin`、`/opt/homebrew/bin`
+1. Tool parameter `pioPath` / plugin config `platformIoPath` (explicit path; missing is an error, no fallback)
+2. Environment variable `PLATFORMIO_PATH`
+3. This repository's `.venv` (local development)
+4. `~/.platformio/penv` (PlatformIO installer)
+5. `PATH`, `/usr/local/bin`, `/opt/homebrew/bin`
 
-`HERMOD_PYTHON` 可覆盖插件使用的 Python 解释器；没有 PlatformIO 时探针返回 `PIO_MISSING`，构建不会崩溃。
+`HERMOD_PYTHON` can override the Python interpreter used by the plugin; without PlatformIO the probe returns `PIO_MISSING` and builds do not crash.
 
-## 构建输入 / 输出
+## Build input / output
 
-输入：
+Input:
 
 ```json
 {
@@ -46,9 +52,9 @@ python3 -m venv .venv
 }
 ```
 
-约束：`projectDir` 必须存在且包含 `platformio.ini`；`environment` 必须是 `[env:name]` 中声明过的名称；未指定时使用第一个声明环境。脚本只构造 argv 列表，不拼接 shell 字符串；`PLATFORMIO_DISABLE_PROGRESSBAR=1`、`PLATFORMIO_SETTING_ENABLE_TELEMETRY=false`，超时会结束整个进程组。
+Constraints: `projectDir` must exist and contain `platformio.ini`; `environment` must be a name declared in `[env:name]`; when omitted, the first declared environment is used. The script only constructs an argv list and never concatenates shell strings; `PLATFORMIO_DISABLE_PROGRESSBAR=1`, `PLATFORMIO_SETTING_ENABLE_TELEMETRY=false`, and a timeout terminates the whole process group.
 
-成功输出（节选）：
+Successful output (excerpt):
 
 ```json
 {
@@ -72,35 +78,35 @@ python3 -m venv .venv
 }
 ```
 
-产物识别：`.pio/build/<env>/` 下的 `firmware.bin`、`firmware.elf`、`firmware.hex`、`program`、`program.elf`。构建成功但没有已知产物时返回提示性 evidence，不视为失败（自定义 target 可能不产出固件）。
+Artifact detection: `firmware.bin`, `firmware.elf`, `firmware.hex`, `program`, `program.elf` under `.pio/build/<env>/`. If the build succeeds but no known artifact exists, an informational evidence entry is returned and it is not treated as a failure (a custom target may not produce firmware).
 
-## 错误码
+## Error codes
 
-| 错误码 | 含义 |
+| Error code | Meaning |
 |---|---|
-| `PIO_MISSING` | 未找到 PlatformIO Core（含显式路径不存在） |
-| `PROJECT_NOT_FOUND` | `projectDir` 不是目录 |
-| `CONFIG_MISSING` | 缺少 `platformio.ini` 或没有 `[env:*]` |
-| `ENVIRONMENT_NOT_FOUND` | 环境未在 `platformio.ini` 声明 |
-| `INVALID_BUILD_INPUT` | 参数非法（空路径、非法环境名、超时越界等） |
-| `FIRMWARE_BUILD_FAILED` | `pio run` 非零退出；错误行进入 `errors[].message` |
-| `BUILD_TIMEOUT` | 超过 `timeoutSeconds`（默认 600，上限 1800） |
+| `PIO_MISSING` | PlatformIO Core not found (including a nonexistent explicit path) |
+| `PROJECT_NOT_FOUND` | `projectDir` is not a directory |
+| `CONFIG_MISSING` | Missing `platformio.ini` or no `[env:*]` |
+| `ENVIRONMENT_NOT_FOUND` | Environment not declared in `platformio.ini` |
+| `INVALID_BUILD_INPUT` | Invalid arguments (empty path, invalid environment name, timeout out of range, etc.) |
+| `FIRMWARE_BUILD_FAILED` | `pio run` exited non-zero; error lines go into `errors[].message` |
+| `BUILD_TIMEOUT` | Exceeded `timeoutSeconds` (default 600, max 1800) |
 
-每次调用都会发出 `hermod/executor-result`（`executor: "brokkr"`），Kvasir 会为 `PIO_MISSING`、`FIRMWARE_BUILD_FAILED`、`BUILD_TIMEOUT` 等生成 B 级“症状→根因→对策”留痕。
+Every invocation emits `hermod/executor-result` (`executor: "brokkr"`), and Kvasir generates B-tier "symptom → root cause → countermeasure" traces for `PIO_MISSING`, `FIRMWARE_BUILD_FAILED`, `BUILD_TIMEOUT` and others.
 
-## 开发
+## Development
 
 ```bash
 cd dsh-hermod-brokkr
 pnpm install
 pnpm typecheck
-pnpm test      # 15 个测试：假 pio 走成功/失败/clean 路径，真实 pio 存在时验证探针
+pnpm test      # 15 tests: fake pio covers success/failure/clean paths; real probe verified when a real pio exists
 pnpm build
 ```
 
-测试通过 `BROKKR_TEST_PIO` 指定真实 pio；未提供时自动使用仓库 `.venv/bin/pio`（存在即用）。真实 `pio run` 构建只在本地显式验证，CI 使用假 pio 保持确定性。
+Tests use `BROKKR_TEST_PIO` to specify a real pio; when not provided, the repository's `.venv/bin/pio` is used automatically (if present). Real `pio run` builds are only verified explicitly in local runs; CI uses a fake pio to stay deterministic.
 
-## 后续
+## Next steps
 
-- Heimdall 的 `firmware.build` 与 `debug` 阶段固件证据已接入 Brokkr（`hermodFirmware` 服务）：清单/引脚检查通过后执行 `pio run`，结果写入 `contract.firmwareBuildResult` 并参与门禁。
-- 烧录/调试（`pio run -t upload`、`pio device monitor`）需要显式授权与真实设备，暂不暴露为模型工具。
+- Heimdall's `firmware.build` and `debug`-stage firmware evidence are wired to Brokkr (the `hermodFirmware` service): after the manifest/pin checks pass, `pio run` is executed, the result is written to `contract.firmwareBuildResult` and participates in the gate.
+- Flashing/debugging (`pio run -t upload`, `pio device monitor`) requires explicit authorization and a real device, and is not exposed as a model tool for now.
