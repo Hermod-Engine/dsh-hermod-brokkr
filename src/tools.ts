@@ -91,6 +91,87 @@ export function createPlatformIoProbeTool(deps: BrokkrToolDeps): ToolDefinition 
   })
 }
 
+export function createFirmwareGenerateTool(deps: BrokkrToolDeps): ToolDefinition {
+  return defineTool({
+    name: 'brokkr_generate_firmware',
+    description:
+      'Generate a deterministic PlatformIO project from a design-spec firmware target: platformio.ini, an entry source, hermod.firmware.json and a README. Supports native, ESP32/ESP32-S3 (ESP-IDF for C, Arduino for C++), and Arduino targets for STM32/RP2040/nRF52/ATmega. Does not run PlatformIO; FIRMWARE_TARGET_UNSUPPORTED / FIRMWARE_LANGUAGE_UNSUPPORTED are structured results.',
+    parameters: {
+      outputDir: {
+        type: 'string',
+        required: true,
+        description: 'Absolute project directory to write; existing generated files are replaced.',
+      },
+      firmware: {
+        type: 'object',
+        required: true,
+        description: 'Design-spec firmware block.',
+        additionalProperties: false,
+        properties: {
+          language: {
+            type: 'string',
+            required: true,
+            description: 'c or cpp (esp32 also accepts c for ESP-IDF).',
+          },
+          target: {
+            type: 'string',
+            required: true,
+            description: 'native, esp32, esp32s3, stm32, rp2040, nrf52 or atmega.',
+          },
+          entry: {
+            type: 'string',
+            required: true,
+            description: 'Entry source path, e.g. src/main.c.',
+          },
+          mcuRef: {
+            type: 'string',
+            description: 'Optional MCU reference designator written to the manifest.',
+          },
+          pins: {
+            type: 'array',
+            description: 'Optional pin contract written to the manifest.',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                pin: { type: 'string', required: true },
+                net: { type: 'string', required: true },
+                function: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+      environment: {
+        type: 'string',
+        description: 'Optional PlatformIO environment name; defaults to the target name.',
+      },
+    },
+    output: {
+      schema: BROKKR_RESULT_SCHEMA,
+      render: renderBrokkrResult,
+    },
+    async execute(args, exec) {
+      return await deps.service.generateFirmware(
+        {
+          outputDir: args.outputDir,
+          firmware: {
+            language: args.firmware.language,
+            target: args.firmware.target,
+            entry: args.firmware.entry,
+            ...(args.firmware.mcuRef === undefined
+              ? {}
+              : { mcuRef: args.firmware.mcuRef }),
+            ...(args.firmware.pins === undefined ? {} : { pins: args.firmware.pins }),
+          },
+          ...(args.environment === undefined ? {} : { environment: args.environment }),
+        },
+        exec.signal,
+      )
+    },
+  })
+}
+
 export function createFirmwareBuildTool(deps: BrokkrToolDeps): ToolDefinition {
   return defineTool({
     name: 'brokkr_firmware_build',

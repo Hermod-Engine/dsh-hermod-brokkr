@@ -16,14 +16,40 @@ Brokkr 是北欧神话中与 Eitri 一起铸造雷神之锤的矮人匠师，对
 
 *按固定顺序探测 PlatformIO，以 argv 调用，每次构建返回产物与结构化错误。*
 
-## 当前状态（M22-A：PlatformIO 执行器）
+## 当前状态（M25-G：固件工程生成）
 
 | 工具 | 作用 | 依赖 |
 |---|---|---|
 | `brokkr_platformio_probe` | 探测 PlatformIO Core（路径/版本/Python/平台）；缺失返回结构化 `PIO_MISSING` | 无 |
+| `brokkr_generate_firmware` | 从设计规格固件目标生成确定性 PlatformIO 工程：`platformio.ini`、入口源文件、`hermod.firmware.json` 与 README | 无 |
 | `brokkr_firmware_build` | 对 PlatformIO 工程执行 `pio run`（可选 clean），返回退出码、耗时、错误行与 `.pio/build/<env>` 固件产物 | PlatformIO（可选） |
 
 本机已在仓库内 `.venv` 安装 PlatformIO Core 6.2.0（Python 3.14.7），并用最小 `native` 工程实机验证：`pio run -e native` 13.0 s 通过，产物 `program` 33,432 B。
+
+## 固件工程生成（M25-G）
+
+`brokkr_generate_firmware`（`scripts/generate_firmware.py`）把设计规格固件块映射为真实 PlatformIO 工程，写入：
+
+- `platformio.ini`：`[env:<target>]`（或显式 `environment`）、platform、board 与 framework；
+- 入口源文件（`src/main.c` / `src/main.cpp`）；
+- `hermod.firmware.json`，供 Heimdall `firmware.check` 校验；
+- 简短 `README.md`。
+
+目标映射：
+
+| 目标 | Platform | Board | C | C++ |
+|---|---|---|---|---|
+| `native` | `native` | — | `main()` | `main()` |
+| `esp32s3` | `espressif32` | `esp32-s3-devkitc-1` | ESP-IDF `app_main` | Arduino `setup/loop` |
+| `esp32` | `espressif32` | `esp32dev` | ESP-IDF `app_main` | Arduino `setup/loop` |
+| `stm32` | `ststm32` | `nucleo_f103rb` | 调整为 C++ | Arduino `setup/loop` |
+| `rp2040` | `raspberrypi` | `pico` | 调整为 C++ | Arduino `setup/loop` |
+| `nrf52` | `nordicnrf52` | `nrf52840_dk` | 调整为 C++ | Arduino `setup/loop` |
+| `atmega` | `atmelavr` | `uno` | 调整为 C++ | Arduino `setup/loop` |
+
+脚本不运行 PlatformIO；重复生成会替换这四个文件；拒绝相对 `outputDir`；错误码 `FIRMWARE_TARGET_UNSUPPORTED`/`FIRMWARE_LANGUAGE_UNSUPPORTED`/`INVALID_FIRMWARE_SPEC`/`FIRMWARE_OUTPUT_FAILED`。`details` 包含 `environment`、`platform`、`board`、`framework`、`language`、`languageAdjusted`、`entry`、绝对 `outputDir`、`files[]`、总 `bytes` 与 `pinCount`。
+
+安装态验证：native 规格生成 579 B 工程（4 个文件），清单检查通过，真实 Brokkr 构建 474 ms 产出 `.pio/build/native/program` 33,432 B。
 
 ## 安装 PlatformIO
 
@@ -106,7 +132,7 @@ python3 -m venv .venv
 cd dsh-hermod-brokkr
 pnpm install
 pnpm typecheck
-pnpm test      # 15 个测试：假 pio 走成功/失败/clean 路径，真实 pio 存在时验证探针
+pnpm test      # 17 个测试：假 pio 覆盖成功/失败/clean，生成覆盖 native/ESP32 映射与非法输入；真实 pio 存在时生成并构建 native 工程
 pnpm build
 ```
 

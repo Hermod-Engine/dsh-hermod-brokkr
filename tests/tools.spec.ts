@@ -122,6 +122,7 @@ describe('Brokkr tools', () => {
     const { tools, events } = setup()
     expect(tools.map((entry) => entry.name).sort()).toEqual([
       'brokkr_firmware_build',
+      'brokkr_generate_firmware',
       'brokkr_platformio_probe',
     ])
     expect(tools.every((entry) => entry.description.length > 0)).toBe(true)
@@ -169,6 +170,81 @@ describe('Brokkr tools', () => {
     expect(result.passed).toBe(true)
     expect(String(result.details.pioPath)).toBe(PIO)
     expect(String(result.details.pioVersion)).toMatch(/^\d+\.\d+/)
+  })
+
+  it('generates a native PlatformIO project and builds it when pio exists', async () => {
+    const { tools, events } = setup(PIO === undefined ? {} : { platformIoPath: PIO })
+    const generate = tool(tools, 'brokkr_generate_firmware')
+    const outputDir = join(mkdtempSync(join(tmpdir(), 'brokkr-fw-gen-')), 'firmware')
+
+    const result = (await generate.execute(
+      {
+        outputDir,
+        firmware: {
+          language: 'c',
+          target: 'native',
+          entry: 'src/main.c',
+          mcuRef: 'U1',
+          pins: [{ pin: '4', net: 'SDA', function: 'i2c.sda' }],
+        },
+      },
+      exec(),
+    )) as BrokkrResult
+
+    expect(result.passed).toBe(true)
+    expect(result.tool).toBe('brokkr_generate_firmware')
+    expect(result.details).toMatchObject({
+      environment: 'native',
+      platform: 'native',
+      language: 'c',
+      languageAdjusted: false,
+      entry: 'src/main.c',
+      pinCount: 1,
+    })
+    expect(existsSync(join(outputDir, 'platformio.ini'))).toBe(true)
+    expect(readFileSync(join(outputDir, 'platformio.ini'), 'utf8')).toContain('[env:native]')
+    expect(readFileSync(join(outputDir, 'src/main.c'), 'utf8')).toContain('int main')
+    expect(JSON.parse(readFileSync(join(outputDir, 'hermod.firmware.json'), 'utf8'))).toMatchObject({
+      language: 'c',
+      target: 'native',
+      entry: 'src/main.c',
+      mcuRef: 'U1',
+      pins: [{ pin: '4', net: 'SDA', function: 'i2c.sda' }],
+    })
+    expect(events.at(-1)).toMatchObject({ tool: 'brokkr_generate_firmware', passed: true })
+
+    if (PIO === undefined) return
+    const build = tool(tools, 'brokkr_firmware_build')
+    const built = (await build.execute(
+      { projectDir: outputDir, environment: 'native', pioPath: PIO, timeoutSeconds: 300 },
+      exec(),
+    )) as BrokkrResult
+    expect(built.passed).toBe(true)
+    expect(built.details.exitCode).toBe(0)
+  }, 300_000)
+
+  it('reports unsupported firmware targets and languages', async () => {
+    const { tools } = setup()
+    const generate = tool(tools, 'brokkr_generate_firmware')
+    const outputDir = join(mkdtempSync(join(tmpdir(), 'brokkr-fw-bad-')), 'firmware')
+
+    const target = (await generate.execute(
+      { outputDir, firmware: { language: 'c', target: 'quantum', entry: 'src/main.c' } },
+      exec(),
+    )) as BrokkrResult
+    expect(target.errors[0]?.code).toBe('FIRMWARE_TARGET_UNSUPPORTED')
+
+    const language = (await generate.execute(
+      { outputDir, firmware: { language: 'rust', target: 'native', entry: 'src/main.rs' } },
+      exec(),
+    )) as BrokkrResult
+    expect(language.errors[0]?.code).toBe('FIRMWARE_LANGUAGE_UNSUPPORTED')
+
+    const relative = (await generate.execute(
+      { outputDir: 'relative/firmware', firmware: { language: 'c', target: 'native', entry: 'src/main.c' } },
+      exec(),
+    )) as BrokkrResult
+    expect(relative.errors[0]?.code).toBe('INVALID_FIRMWARE_SPEC')
   })
 
   it('validates build input before touching PlatformIO', async () => {

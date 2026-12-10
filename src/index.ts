@@ -13,6 +13,7 @@ import { PythonRunner } from './python-runner.js'
 import { BROKKR_SERVICE, BrokkrService } from './service.js'
 import {
   createFirmwareBuildTool,
+  createFirmwareGenerateTool,
   createPlatformIoProbeTool,
 } from './tools.js'
 import type { BrokkrResult } from './evidence.js'
@@ -27,6 +28,7 @@ export { BROKKR_SERVICE, BrokkrService } from './service.js'
 export type {
   BrokkrServiceOptions,
   FirmwareBuildRequest,
+  FirmwareGenerateRequest,
   PlatformIoProbeRequest,
 } from './service.js'
 export type {
@@ -52,6 +54,7 @@ export type {
 
 export {
   createFirmwareBuildTool,
+  createFirmwareGenerateTool,
   createPlatformIoProbeTool,
 } from './tools.js'
 export type { BrokkrToolDeps } from './tools.js'
@@ -82,10 +85,11 @@ export function apply(ctx: Context, config: Config): void {
   ctx.provide(BROKKR_SERVICE, service)
   const deps = { service }
   ctx.tools.register(createPlatformIoProbeTool(deps))
+  ctx.tools.register(createFirmwareGenerateTool(deps))
   ctx.tools.register(createFirmwareBuildTool(deps))
 
   ctx.logger(name).info(
-    'registered 2 Brokkr tools (python=%s, scripts=%s, platformio=%s)',
+    'registered 3 Brokkr tools (python=%s, scripts=%s, platformio=%s)',
     config.pythonPath,
     config.scriptsDir,
     config.platformIoPath || 'auto',

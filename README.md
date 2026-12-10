@@ -16,14 +16,40 @@ Brokkr is the dwarf smith in Norse mythology who, together with Eitri, forged Th
 
 *PlatformIO is located in a fixed probe order, invoked with argv, and every build returns artifacts and structured errors.*
 
-## Current status (M22-A: PlatformIO executor)
+## Current status (M25-G: firmware project generation)
 
 | Tool | Purpose | Dependency |
 |---|---|---|
 | `brokkr_platformio_probe` | Probes PlatformIO Core (path/version/Python/platform); returns structured `PIO_MISSING` when missing | None |
+| `brokkr_generate_firmware` | Generates a deterministic PlatformIO project from a design-spec firmware target: `platformio.ini`, entry source, `hermod.firmware.json` and README | None |
 | `brokkr_firmware_build` | Runs `pio run` on a PlatformIO project (optionally clean), returning exit code, duration, error lines and `.pio/build/<env>` firmware artifacts | PlatformIO (optional) |
 
 On this machine, PlatformIO Core 6.2.0 (Python 3.14.7) has been installed in the repository's `.venv`, and verified on a minimal `native` project: `pio run -e native` passed in 13.0 s, artifact `program` 33,432 B.
+
+## Firmware project generation (M25-G)
+
+`brokkr_generate_firmware` (`scripts/generate_firmware.py`) maps a design-spec firmware block to a real PlatformIO project. It writes:
+
+- `platformio.ini` with `[env:<target>]` (or an explicit `environment`), platform, board and framework;
+- the entry source (`src/main.c` / `src/main.cpp`);
+- `hermod.firmware.json` consumed by Heimdall's `firmware.check`;
+- a short `README.md`.
+
+Target mapping:
+
+| Target | Platform | Board | C | C++ |
+|---|---|---|---|---|
+| `native` | `native` | — | `main()` | `main()` |
+| `esp32s3` | `espressif32` | `esp32-s3-devkitc-1` | ESP-IDF `app_main` | Arduino `setup/loop` |
+| `esp32` | `espressif32` | `esp32dev` | ESP-IDF `app_main` | Arduino `setup/loop` |
+| `stm32` | `ststm32` | `nucleo_f103rb` | adjusted to C++ | Arduino `setup/loop` |
+| `rp2040` | `raspberrypi` | `pico` | adjusted to C++ | Arduino `setup/loop` |
+| `nrf52` | `nordicnrf52` | `nrf52840_dk` | adjusted to C++ | Arduino `setup/loop` |
+| `atmega` | `atmelavr` | `uno` | adjusted to C++ | Arduino `setup/loop` |
+
+The script does not run PlatformIO. It is idempotent (regenerating replaces its four files), rejects relative `outputDir`, and returns `FIRMWARE_TARGET_UNSUPPORTED` / `FIRMWARE_LANGUAGE_UNSUPPORTED` / `INVALID_FIRMWARE_SPEC` / `FIRMWARE_OUTPUT_FAILED`. Details include the resolved `environment`, `platform`, `board`, `framework`, `language`, `languageAdjusted`, `entry`, absolute `outputDir`, `files[]`, total `bytes` and `pinCount`.
+
+Installed-state verification: a native spec generated a 579 B project (4 files), the manifest check passed, and a real Brokkr build produced `.pio/build/native/program` 33,432 B in 474 ms.
 
 ## Installing PlatformIO
 
@@ -106,7 +132,7 @@ Every invocation emits `hermod/executor-result` (`executor: "brokkr"`), and Kvas
 cd dsh-hermod-brokkr
 pnpm install
 pnpm typecheck
-pnpm test      # 15 tests: fake pio covers success/failure/clean paths; real probe verified when a real pio exists
+pnpm test      # 17 tests: fake pio covers success/failure/clean paths, generation covers native/ESP32 mappings and unsupported input; a real native project is generated and built when pio exists
 pnpm build
 ```
 

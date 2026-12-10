@@ -23,6 +23,19 @@ export interface FirmwareBuildRequest {
   pioPath?: string
 }
 
+/** Generate a deterministic PlatformIO project from a design spec. */
+export interface FirmwareGenerateRequest {
+  outputDir: string
+  firmware: {
+    language: string
+    target: string
+    entry: string
+    mcuRef?: string
+    pins?: { pin: string; net: string; function?: string }[]
+  }
+  environment?: string
+}
+
 export interface BrokkrServiceOptions {
   /** Plugin-config default; empty string means auto-detect in the script. */
   platformIoPath?: string
@@ -82,6 +95,24 @@ export class BrokkrService {
       'brokkr_platformio_probe',
       'probe.py',
       pioPath === undefined ? {} : { pioPath },
+      signal,
+    )
+  }
+
+  async generateFirmware(
+    request: FirmwareGenerateRequest,
+    signal: AbortSignal,
+  ): Promise<BrokkrResult> {
+    return await this.#run(
+      'brokkr_generate_firmware',
+      'generate_firmware.py',
+      {
+        outputDir: request.outputDir,
+        firmware: request.firmware,
+        ...(request.environment === undefined
+          ? {}
+          : { environment: request.environment }),
+      },
       signal,
     )
   }

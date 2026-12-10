@@ -16,14 +16,40 @@ Brokkr est le forgeron nain de la mythologie nordique qui, avec Eitri, a forgé 
 
 *PlatformIO est localisé dans un ordre fixe, invoqué via argv, et chaque compilation renvoie artefacts et erreurs structurées.*
 
-## État actuel (M22-A : exécuteur PlatformIO)
+## État actuel (Jalon 25-G : génération de projet micrologiciel)
 
 | Outil | Rôle | Dépendance |
 |---|---|---|
 | `brokkr_platformio_probe` | Détecte PlatformIO Core (chemin/version/Python/plateforme) ; renvoie `PIO_MISSING` structuré s'il est absent | Aucune |
+| `brokkr_generate_firmware` | Génère un projet PlatformIO déterministe depuis une cible de micrologiciel de spécification : `platformio.ini`, source d'entrée, `hermod.firmware.json` et README | Aucune |
 | `brokkr_firmware_build` | Exécute `pio run` sur un projet PlatformIO (clean optionnel), renvoie le code de sortie, la durée, les lignes d'erreur et les artefacts de micrologiciel `.pio/build/<env>` | PlatformIO (optionnel) |
 
 Sur cette machine, PlatformIO Core 6.2.0 (Python 3.14.7) est installé dans le `.venv` du dépôt et a été vérifié sur un projet `native` minimal : `pio run -e native` a réussi en 13,0 s, artefact `program` de 33,432 B.
+
+## Génération de projet micrologiciel (M25-G)
+
+`brokkr_generate_firmware` (`scripts/generate_firmware.py`) transforme le bloc micrologiciel de la spécification en projet PlatformIO réel :
+
+- `platformio.ini` avec `[env:<target>]` (ou `environment` explicite), platform, board et framework ;
+- la source d'entrée (`src/main.c` / `src/main.cpp`) ;
+- `hermod.firmware.json` consommé par `firmware.check` de Heimdall ;
+- un court `README.md`.
+
+Correspondance des cibles :
+
+| Cible | Platform | Board | C | C++ |
+|---|---|---|---|---|
+| `native` | `native` | — | `main()` | `main()` |
+| `esp32s3` | `espressif32` | `esp32-s3-devkitc-1` | ESP-IDF `app_main` | Arduino `setup/loop` |
+| `esp32` | `espressif32` | `esp32dev` | ESP-IDF `app_main` | Arduino `setup/loop` |
+| `stm32` | `ststm32` | `nucleo_f103rb` | ajusté en C++ | Arduino `setup/loop` |
+| `rp2040` | `raspberrypi` | `pico` | ajusté en C++ | Arduino `setup/loop` |
+| `nrf52` | `nordicnrf52` | `nrf52840_dk` | ajusté en C++ | Arduino `setup/loop` |
+| `atmega` | `atmelavr` | `uno` | ajusté en C++ | Arduino `setup/loop` |
+
+Le script n'exécute pas PlatformIO ; une régénération remplace ses quatre fichiers ; un `outputDir` relatif est refusé ; codes `FIRMWARE_TARGET_UNSUPPORTED` / `FIRMWARE_LANGUAGE_UNSUPPORTED` / `INVALID_FIRMWARE_SPEC` / `FIRMWARE_OUTPUT_FAILED`. Les `details` contiennent `environment`, `platform`, `board`, `framework`, `language`, `languageAdjusted`, `entry`, `outputDir` absolu, `files[]`, `bytes` et `pinCount`.
+
+Vérification en état installé : une spécification native a généré un projet de 579 B (4 fichiers), la vérification du manifeste a passé, et un vrai build Brokkr a produit `.pio/build/native/program` 33 432 B en 474 ms.
 
 ## Installation de PlatformIO
 
@@ -106,7 +132,7 @@ Chaque appel émet `hermod/executor-result` (`executor: "brokkr"`), et Kvasir g�
 cd dsh-hermod-brokkr
 pnpm install
 pnpm typecheck
-pnpm test      # 15 tests : un pio factice couvre les chemins succès/échec/clean ; la sonde réelle est vérifiée si un pio réel existe
+pnpm test      # 17 tests : un pio factice couvre succès/échec/clean, la génération couvre native/ESP32 et les entrées invalides ; un vrai projet native est généré et construit si pio existe
 pnpm build
 ```
 
