@@ -199,11 +199,30 @@ describe('Brokkr tools', () => {
       language: 'c',
       languageAdjusted: false,
       entry: 'src/main.c',
+      template: 'native-main',
+      header: 'include/hermod_board.h',
       pinCount: 1,
+      mcuRef: 'U1',
+      features: { i2c: true },
     })
+    expect(result.details.files).toHaveLength(5)
     expect(existsSync(join(outputDir, 'platformio.ini'))).toBe(true)
     expect(readFileSync(join(outputDir, 'platformio.ini'), 'utf8')).toContain('[env:native]')
     expect(readFileSync(join(outputDir, 'src/main.c'), 'utf8')).toContain('int main')
+    expect(readFileSync(join(outputDir, 'src/main.c'), 'utf8')).toContain(
+      '#include "hermod_board.h"',
+    )
+    const header = readFileSync(join(outputDir, 'include/hermod_board.h'), 'utf8')
+    expect(header).toContain('#define HERMOD_TARGET "native"')
+    expect(header).toContain('#define HERMOD_PIN_COUNT 1')
+    expect(header).toContain('#define HERMOD_HAS_I2C 1')
+    expect(header).toContain('{"4", "SDA", "i2c.sda"}')
+    expect(result.evidence).toEqual(
+      expect.arrayContaining([
+        { kind: 'template', detail: 'native-main, header include/hermod_board.h' },
+        { kind: 'pins', detail: '1 pin(s) for U1' },
+      ]),
+    )
     expect(JSON.parse(readFileSync(join(outputDir, 'hermod.firmware.json'), 'utf8'))).toMatchObject({
       language: 'c',
       target: 'native',
@@ -222,6 +241,90 @@ describe('Brokkr tools', () => {
     expect(built.passed).toBe(true)
     expect(built.details.exitCode).toBe(0)
   }, 300_000)
+
+  it('renders target-specific firmware templates and headers', async () => {
+    const { tools } = setup()
+    const generate = tool(tools, 'brokkr_generate_firmware')
+    const root = mkdtempSync(join(tmpdir(), 'brokkr-fw-tpl-'))
+    const pins = [
+      { pin: '1', net: '+3V3', function: 'power.vdd' },
+      { pin: '2', net: 'GND', function: 'power.gnd' },
+      { pin: '3', net: 'SDA', function: 'i2c.sda' },
+    ]
+
+    const espidf = (await generate.execute(
+      {
+        outputDir: join(root, 'esp'),
+        firmware: { language: 'c', target: 'esp32s3', entry: 'src/main.c', mcuRef: 'U2', pins },
+      },
+      exec(),
+    )) as BrokkrResult
+    expect(espidf.passed).toBe(true)
+    expect(espidf.details).toMatchObject({ template: 'espidf-main', framework: 'espidf' })
+    const espSource = readFileSync(join(root, 'esp/src/main.c'), 'utf8')
+    expect(espSource).toContain('void app_main(void)')
+    expect(espSource).toContain('#include "freertos/task.h"')
+    expect(espSource).toContain('#include "hermod_board.h"')
+    expect(espSource).toContain('vTaskDelay')
+
+    const arduino = (await generate.execute(
+      {
+        outputDir: join(root, 'pico'),
+        firmware: { language: 'c', target: 'rp2040', entry: 'src/main.c', mcuRef: 'U2', pins },
+      },
+      exec(),
+    )) as BrokkrResult
+    expect(arduino.passed).toBe(true)
+    expect(arduino.details).toMatchObject({
+      template: 'arduino-main',
+      language: 'cpp',
+      languageAdjusted: true,
+      entry: 'src/main.cpp',
+    })
+    const picoSource = readFileSync(join(root, 'pico/src/main.cpp'), 'utf8')
+    expect(picoSource).toContain('#include <Arduino.h>')
+    expect(picoSource).toContain('#if HERMOD_HAS_I2C')
+    expect(picoSource).toContain('Wire.begin();')
+    expect(picoSource).toContain('hermod_print_pins')
+    const picoHeader = readFileSync(join(root, 'pico/include/hermod_board.h'), 'utf8')
+    expect(picoHeader).toContain('#define HERMOD_TARGET "rp2040"')
+    expect(picoHeader).toContain('#define HERMOD_PIN_COUNT 3')
+    expect(picoHeader).toContain('#define HERMOD_HAS_I2C 1')
+
+    const bare = (await generate.execute(
+      {
+        outputDir: join(root, 'bare'),
+        firmware: {
+          language: 'c',
+          target: 'rp2040',
+          entry: 'src/main.cpp',
+          pins: [{ pin: '1', net: '+3V3', function: 'power.vdd' }],
+        },
+      },
+      exec(),
+    )) as BrokkrResult
+    expect(bare.passed).toBe(true)
+    expect(bare.details).toMatchObject({ features: { i2c: false }, pinCount: 1 })
+    const bareHeader = readFileSync(join(root, 'bare/include/hermod_board.h'), 'utf8')
+    expect(bareHeader).toContain('#define HERMOD_HAS_I2C 0')
+
+    const pinless = (await generate.execute(
+      {
+        outputDir: join(root, 'native'),
+        firmware: { language: 'c', target: 'native', entry: 'src/main.c' },
+      },
+      exec(),
+    )) as BrokkrResult
+    expect(pinless.passed).toBe(true)
+    expect(pinless.details).toMatchObject({
+      pinCount: 0,
+      features: { i2c: false },
+      mcuRef: null,
+    })
+    const pinlessHeader = readFileSync(join(root, 'native/include/hermod_board.h'), 'utf8')
+    expect(pinlessHeader).toContain('#define HERMOD_PIN_COUNT 0')
+    expect(pinlessHeader).toContain('No pin contract declared')
+  })
 
   it('reports unsupported firmware targets and languages', async () => {
     const { tools } = setup()

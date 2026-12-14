@@ -21,7 +21,7 @@ Brokkr est le forgeron nain de la mythologie nordique qui, avec Eitri, a forgé 
 | Outil | Rôle | Dépendance |
 |---|---|---|
 | `brokkr_platformio_probe` | Détecte PlatformIO Core (chemin/version/Python/plateforme) ; renvoie `PIO_MISSING` structuré s'il est absent | Aucune |
-| `brokkr_generate_firmware` | Génère un projet PlatformIO déterministe depuis une cible de micrologiciel de spécification : `platformio.ini`, source d'entrée, `hermod.firmware.json` et README | Aucune |
+| `brokkr_generate_firmware` | Génère un projet PlatformIO déterministe depuis une cible de micrologiciel de spécification : `platformio.ini`, source d'entrée modèle, `include/hermod_board.h`, `hermod.firmware.json` et README | Aucune |
 | `brokkr_firmware_build` | Exécute `pio run` sur un projet PlatformIO (clean optionnel), renvoie le code de sortie, la durée, les lignes d'erreur et les artefacts de micrologiciel `.pio/build/<env>` | PlatformIO (optionnel) |
 
 Sur cette machine, PlatformIO Core 6.2.0 (Python 3.14.7) est installé dans le `.venv` du dépôt et a été vérifié sur un projet `native` minimal : `pio run -e native` a réussi en 13,0 s, artefact `program` de 33,432 B.
@@ -31,7 +31,8 @@ Sur cette machine, PlatformIO Core 6.2.0 (Python 3.14.7) est installé dans le `
 `brokkr_generate_firmware` (`scripts/generate_firmware.py`) transforme le bloc micrologiciel de la spécification en projet PlatformIO réel :
 
 - `platformio.ini` avec `[env:<target>]` (ou `environment` explicite), platform, board et framework ;
-- la source d'entrée (`src/main.c` / `src/main.cpp`) ;
+- une source d'entrée modèle (`src/main.c` / `src/main.cpp`) qui imprime la cible, la table des broches et une boucle de ticks ;
+- `include/hermod_board.h` déclarant `HERMOD_TARGET`, `HERMOD_PIN_COUNT`, `HERMOD_HAS_I2C` et la table `HERMOD_PINS` issue du contrat de broches ;
 - `hermod.firmware.json` consommé par `firmware.check` de Heimdall ;
 - un court `README.md`.
 
@@ -47,9 +48,9 @@ Correspondance des cibles :
 | `nrf52` | `nordicnrf52` | `nrf52840_dk` | ajusté en C++ | Arduino `setup/loop` |
 | `atmega` | `atmelavr` | `uno` | ajusté en C++ | Arduino `setup/loop` |
 
-Le script n'exécute pas PlatformIO ; une régénération remplace ses quatre fichiers ; un `outputDir` relatif est refusé ; codes `FIRMWARE_TARGET_UNSUPPORTED` / `FIRMWARE_LANGUAGE_UNSUPPORTED` / `INVALID_FIRMWARE_SPEC` / `FIRMWARE_OUTPUT_FAILED`. Les `details` contiennent `environment`, `platform`, `board`, `framework`, `language`, `languageAdjusted`, `entry`, `outputDir` absolu, `files[]`, `bytes` et `pinCount`.
+Le script n'exécute pas PlatformIO ; une régénération remplace ses cinq fichiers ; un `outputDir` relatif est refusé ; codes `FIRMWARE_TARGET_UNSUPPORTED` / `FIRMWARE_LANGUAGE_UNSUPPORTED` / `INVALID_FIRMWARE_SPEC` / `FIRMWARE_OUTPUT_FAILED`. Les `details` contiennent `environment`, `platform`, `board`, `framework`, `language`, `languageAdjusted`, `entry`, `template` (`native-main` / `espidf-main` / `arduino-main`), `header`, `mcuRef`, `features{i2c}`, `outputDir` absolu, `files[]`, `bytes` et `pinCount`. Lorsque le contrat de broches déclare une fonction `i2c.*`, le modèle Arduino inclut et initialise `Wire` ; ESP-IDF utilise `app_main` avec des délais FreeRTOS ; native imprime la table des broches puis sort après trois ticks.
 
-Vérification en état installé : une spécification native a généré un projet de 579 B (4 fichiers), la vérification du manifeste a passé, et un vrai build Brokkr a produit `.pio/build/native/program` 33 432 B en 474 ms.
+Vérification en état installé : une spécification native à quatre broches a généré un projet de 2 086 B (5 fichiers) dont `include/hermod_board.h` liste le contrat de broches, la vérification du manifeste a apparié 4/4 broches avec le schéma, un vrai build Brokkr a produit `.pio/build/native/program` 33 496 B en 497 ms, et l'exécution du binaire a imprimé la cible, les quatre broches et les ticks 0–2.
 
 ## Installation de PlatformIO
 
@@ -132,7 +133,7 @@ Chaque appel émet `hermod/executor-result` (`executor: "brokkr"`), et Kvasir g�
 cd dsh-hermod-brokkr
 pnpm install
 pnpm typecheck
-pnpm test      # 17 tests : un pio factice couvre succès/échec/clean, la génération couvre native/ESP32 et les entrées invalides ; un vrai projet native est généré et construit si pio existe
+pnpm test      # 18 tests : un pio factice couvre succès/échec/clean, la génération couvre native/ESP32, les modèles/en-têtes et les entrées invalides ; un vrai projet native est généré et construit si pio existe
 pnpm build
 ```
 

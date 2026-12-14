@@ -95,7 +95,7 @@ export function createFirmwareGenerateTool(deps: BrokkrToolDeps): ToolDefinition
   return defineTool({
     name: 'brokkr_generate_firmware',
     description:
-      'Generate a deterministic PlatformIO project from a design-spec firmware target: platformio.ini, an entry source, hermod.firmware.json and a README. Supports native, ESP32/ESP32-S3 (ESP-IDF for C, Arduino for C++), and Arduino targets for STM32/RP2040/nRF52/ATmega. Does not run PlatformIO; FIRMWARE_TARGET_UNSUPPORTED / FIRMWARE_LANGUAGE_UNSUPPORTED are structured results.',
+      'Generate a deterministic PlatformIO project from a design-spec firmware target: platformio.ini, a C/C++ template entry, a generated include/hermod_board.h pin/feature header, hermod.firmware.json and a README. Supports native, ESP32/ESP32-S3 (ESP-IDF for C, Arduino for C++), and Arduino targets for STM32/RP2040/nRF52/ATmega. Does not run PlatformIO; FIRMWARE_TARGET_UNSUPPORTED / FIRMWARE_LANGUAGE_UNSUPPORTED are structured results.',
     parameters: {
       outputDir: {
         type: 'string',

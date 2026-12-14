@@ -21,7 +21,7 @@ Brokkr is the dwarf smith in Norse mythology who, together with Eitri, forged Th
 | Tool | Purpose | Dependency |
 |---|---|---|
 | `brokkr_platformio_probe` | Probes PlatformIO Core (path/version/Python/platform); returns structured `PIO_MISSING` when missing | None |
-| `brokkr_generate_firmware` | Generates a deterministic PlatformIO project from a design-spec firmware target: `platformio.ini`, entry source, `hermod.firmware.json` and README | None |
+| `brokkr_generate_firmware` | Generates a deterministic PlatformIO project from a design-spec firmware target: `platformio.ini`, template entry source, `include/hermod_board.h`, `hermod.firmware.json` and README | None |
 | `brokkr_firmware_build` | Runs `pio run` on a PlatformIO project (optionally clean), returning exit code, duration, error lines and `.pio/build/<env>` firmware artifacts | PlatformIO (optional) |
 
 On this machine, PlatformIO Core 6.2.0 (Python 3.14.7) has been installed in the repository's `.venv`, and verified on a minimal `native` project: `pio run -e native` passed in 13.0 s, artifact `program` 33,432 B.
@@ -31,7 +31,8 @@ On this machine, PlatformIO Core 6.2.0 (Python 3.14.7) has been installed in the
 `brokkr_generate_firmware` (`scripts/generate_firmware.py`) maps a design-spec firmware block to a real PlatformIO project. It writes:
 
 - `platformio.ini` with `[env:<target>]` (or an explicit `environment`), platform, board and framework;
-- the entry source (`src/main.c` / `src/main.cpp`);
+- a template entry source (`src/main.c` / `src/main.cpp`) that prints the target, pin table and tick loop;
+- `include/hermod_board.h` declaring `HERMOD_TARGET`, `HERMOD_PIN_COUNT`, `HERMOD_HAS_I2C` and the `HERMOD_PINS` table from the pin contract;
 - `hermod.firmware.json` consumed by Heimdall's `firmware.check`;
 - a short `README.md`.
 
@@ -47,9 +48,9 @@ Target mapping:
 | `nrf52` | `nordicnrf52` | `nrf52840_dk` | adjusted to C++ | Arduino `setup/loop` |
 | `atmega` | `atmelavr` | `uno` | adjusted to C++ | Arduino `setup/loop` |
 
-The script does not run PlatformIO. It is idempotent (regenerating replaces its four files), rejects relative `outputDir`, and returns `FIRMWARE_TARGET_UNSUPPORTED` / `FIRMWARE_LANGUAGE_UNSUPPORTED` / `INVALID_FIRMWARE_SPEC` / `FIRMWARE_OUTPUT_FAILED`. Details include the resolved `environment`, `platform`, `board`, `framework`, `language`, `languageAdjusted`, `entry`, absolute `outputDir`, `files[]`, total `bytes` and `pinCount`.
+The script does not run PlatformIO. It is idempotent (regenerating replaces its five files), rejects relative `outputDir`, and returns `FIRMWARE_TARGET_UNSUPPORTED` / `FIRMWARE_LANGUAGE_UNSUPPORTED` / `INVALID_FIRMWARE_SPEC` / `FIRMWARE_OUTPUT_FAILED`. Details include the resolved `environment`, `platform`, `board`, `framework`, `language`, `languageAdjusted`, `entry`, `template` (`native-main` / `espidf-main` / `arduino-main`), `header`, `mcuRef`, `features{i2c}`, absolute `outputDir`, `files[]`, total `bytes` and `pinCount`. When the pin contract declares any `i2c.*` function, the Arduino template includes and initializes `Wire`; ESP-IDF uses `app_main` with FreeRTOS delays; native prints the pin map and exits after three ticks.
 
-Installed-state verification: a native spec generated a 579 B project (4 files), the manifest check passed, and a real Brokkr build produced `.pio/build/native/program` 33,432 B in 474 ms.
+Installed-state verification: a native spec with four pins generated a 2,086 B project (5 files) whose `include/hermod_board.h` lists the pin contract, the manifest check matched 4/4 pins against the schematic, a real Brokkr build produced `.pio/build/native/program` 33,496 B in 497 ms, and running the binary printed the target, all four pins and ticks 0–2.
 
 ## Installing PlatformIO
 
@@ -132,7 +133,7 @@ Every invocation emits `hermod/executor-result` (`executor: "brokkr"`), and Kvas
 cd dsh-hermod-brokkr
 pnpm install
 pnpm typecheck
-pnpm test      # 17 tests: fake pio covers success/failure/clean paths, generation covers native/ESP32 mappings and unsupported input; a real native project is generated and built when pio exists
+pnpm test      # 18 tests: fake pio covers success/failure/clean paths, generation covers native/ESP32 mappings, templates/headers and unsupported input; a real native project is generated and built when pio exists
 pnpm build
 ```
 

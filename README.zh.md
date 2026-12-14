@@ -21,7 +21,7 @@ Brokkr 是北欧神话中与 Eitri 一起铸造雷神之锤的矮人匠师，对
 | 工具 | 作用 | 依赖 |
 |---|---|---|
 | `brokkr_platformio_probe` | 探测 PlatformIO Core（路径/版本/Python/平台）；缺失返回结构化 `PIO_MISSING` | 无 |
-| `brokkr_generate_firmware` | 从设计规格固件目标生成确定性 PlatformIO 工程：`platformio.ini`、入口源文件、`hermod.firmware.json` 与 README | 无 |
+| `brokkr_generate_firmware` | 从设计规格固件目标生成确定性 PlatformIO 工程：`platformio.ini`、模板入口源文件、`include/hermod_board.h`、`hermod.firmware.json` 与 README | 无 |
 | `brokkr_firmware_build` | 对 PlatformIO 工程执行 `pio run`（可选 clean），返回退出码、耗时、错误行与 `.pio/build/<env>` 固件产物 | PlatformIO（可选） |
 
 本机已在仓库内 `.venv` 安装 PlatformIO Core 6.2.0（Python 3.14.7），并用最小 `native` 工程实机验证：`pio run -e native` 13.0 s 通过，产物 `program` 33,432 B。
@@ -31,7 +31,8 @@ Brokkr 是北欧神话中与 Eitri 一起铸造雷神之锤的矮人匠师，对
 `brokkr_generate_firmware`（`scripts/generate_firmware.py`）把设计规格固件块映射为真实 PlatformIO 工程，写入：
 
 - `platformio.ini`：`[env:<target>]`（或显式 `environment`）、platform、board 与 framework；
-- 入口源文件（`src/main.c` / `src/main.cpp`）；
+- 模板入口源文件（`src/main.c` / `src/main.cpp`），打印目标、引脚表并运行 tick 循环；
+- `include/hermod_board.h`，按引脚契约声明 `HERMOD_TARGET`、`HERMOD_PIN_COUNT`、`HERMOD_HAS_I2C` 与 `HERMOD_PINS` 表；
 - `hermod.firmware.json`，供 Heimdall `firmware.check` 校验；
 - 简短 `README.md`。
 
@@ -47,9 +48,9 @@ Brokkr 是北欧神话中与 Eitri 一起铸造雷神之锤的矮人匠师，对
 | `nrf52` | `nordicnrf52` | `nrf52840_dk` | 调整为 C++ | Arduino `setup/loop` |
 | `atmega` | `atmelavr` | `uno` | 调整为 C++ | Arduino `setup/loop` |
 
-脚本不运行 PlatformIO；重复生成会替换这四个文件；拒绝相对 `outputDir`；错误码 `FIRMWARE_TARGET_UNSUPPORTED`/`FIRMWARE_LANGUAGE_UNSUPPORTED`/`INVALID_FIRMWARE_SPEC`/`FIRMWARE_OUTPUT_FAILED`。`details` 包含 `environment`、`platform`、`board`、`framework`、`language`、`languageAdjusted`、`entry`、绝对 `outputDir`、`files[]`、总 `bytes` 与 `pinCount`。
+脚本不运行 PlatformIO；重复生成会替换这五个文件；拒绝相对 `outputDir`；错误码 `FIRMWARE_TARGET_UNSUPPORTED`/`FIRMWARE_LANGUAGE_UNSUPPORTED`/`INVALID_FIRMWARE_SPEC`/`FIRMWARE_OUTPUT_FAILED`。`details` 包含 `environment`、`platform`、`board`、`framework`、`language`、`languageAdjusted`、`entry`、`template`（`native-main` / `espidf-main` / `arduino-main`）、`header`、`mcuRef`、`features{i2c}`、绝对 `outputDir`、`files[]`、总 `bytes` 与 `pinCount`。引脚契约含任意 `i2c.*` 功能时 Arduino 模板包含并初始化 `Wire`；ESP-IDF 使用 `app_main` 与 FreeRTOS 延时；native 打印引脚表并在 3 个 tick 后退出。
 
-安装态验证：native 规格生成 579 B 工程（4 个文件），清单检查通过，真实 Brokkr 构建 474 ms 产出 `.pio/build/native/program` 33,432 B。
+安装态验证：含 4 个引脚的 native 规格生成 2,086 B 工程（5 个文件），`include/hermod_board.h` 列出引脚契约，清单检查与原理图 4/4 引脚匹配，真实 Brokkr 构建 497 ms 产出 `.pio/build/native/program` 33,496 B，运行二进制打印目标、全部 4 个引脚与 tick 0–2。
 
 ## 安装 PlatformIO
 
@@ -132,7 +133,7 @@ python3 -m venv .venv
 cd dsh-hermod-brokkr
 pnpm install
 pnpm typecheck
-pnpm test      # 17 个测试：假 pio 覆盖成功/失败/clean，生成覆盖 native/ESP32 映射与非法输入；真实 pio 存在时生成并构建 native 工程
+pnpm test      # 18 个测试：假 pio 覆盖成功/失败/clean，生成覆盖 native/ESP32 映射、模板/头文件与非法输入；真实 pio 存在时生成并构建 native 工程
 pnpm build
 ```
 
