@@ -1,145 +1,70 @@
 <p align="center"><img src="https://raw.githubusercontent.com/Hermod-Engine/.github/main/docs/portal/assets/hermod.jpeg" alt="Hermod logo" width="96" height="96"></p>
 
-# dsh-hermod-brokkr
+# dsh-hermod-brokkr — Hermod firmware executor
 
 [English](README.md) · [中文](README.zh.md) · [Français](README.fr.md) · [Docs portal](https://hermod-engine.github.io/.github/)
 
-> Pre-release: Hermod 0.1.0 is published on npm (`dsh-hermod@0.1.0` plus seven plugin packages); the beta can still install from local tarballs.
+> Pre-release: `dsh-hermod@0.1.0` is published on npm as part of the Hermod bundle.
 
-Hermod firmware executor. Node.js only handles DSH plugin lifecycle, parameter validation and subprocess I/O; PlatformIO invocation and build evidence parsing are both done in `scripts/*.py`, which receive JSON via stdin and return a single JSON evidence object via stdout.
+Brokkr turns your design specification into a ready-to-build PlatformIO firmware project, checks its pin contract against the real schematic, and runs `pio run` to produce build evidence — all without flashing or touching connected hardware.
 
-Brokkr is the dwarf smith in Norse mythology who, together with Eitri, forged Thor's hammer, corresponding to the firmware build step that "actually makes the electronic design run".
+## What it does for you
 
-## Architecture
+- **Generates a complete firmware project.** From the design specification Brokkr writes `platformio.ini`, an entry source file, `hermod.firmware.json`, `include/hermod_board.h` and a README in a deterministic folder under `$DSH_HOME/hermod-designs/<canvas>/firmware`.
+- **Matches the target.** Native, ESP32, ESP32-S3 and Arduino targets are supported with appropriate platform/board/framework settings; C vs C++ preferences are adjusted automatically and reported. Templates print the pin map and tick loop for `native`, use `app_main` + FreeRTOS delays for ESP-IDF, and print over Serial plus `Wire.begin()` when I²C pins exist for Arduino.
+- **Keeps firmware and hardware in sync.** The generated header exposes `HERMOD_TARGET`, `HERMOD_PIN_COUNT`, `HERMOD_HAS_I2C` and the `HERMOD_PINS` table. The manifest declares `mcuRef` and `pins[]`, which Heimdall checks against the schematic netlist (`pinCheck`: matched / mismatched / missing / unused).
+- **Runs real builds.** `brokkr_firmware_build` validates the project, `[env:*]` configuration and timeout, runs `pio run` as an argument list (never a shell string), disables progress bars and telemetry, kills the process group on timeout, and returns exit code, duration, error lines, output tail and artifacts from `.pio/build/<env>`.
+- **Reports structured outcomes.** Every build emits a `hermod/executor-result` event for local trace capture, and errors use clear codes such as `PIO_MISSING`, `ENVIRONMENT_NOT_FOUND`, `FIRMWARE_BUILD_FAILED` and `BUILD_TIMEOUT`.
 
-[![Brokkr firmware build pipeline](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-brokkr/main/docs/diagrams/firmware-pipeline.en.svg)](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-brokkr/main/docs/diagrams/firmware-pipeline.en.svg)
+## Architecture at a glance
 
-*PlatformIO is located in a fixed probe order, invoked with argv, and every build returns artifacts and structured errors.*
+[![Brokkr firmware pipeline](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-brokkr/main/docs/diagrams/firmware-pipeline.en.svg)](https://raw.githubusercontent.com/Hermod-Engine/dsh-hermod-brokkr/main/docs/diagrams/firmware-pipeline.en.svg)
 
-## Current status (M25-G: firmware project generation)
+*From specification to PlatformIO project, pin header, manifest checks, `pio run` evidence and trace reflux.*
 
-| Tool | Purpose | Dependency |
-|---|---|---|
-| `brokkr_platformio_probe` | Probes PlatformIO Core (path/version/Python/platform); returns structured `PIO_MISSING` when missing | None |
-| `brokkr_generate_firmware` | Generates a deterministic PlatformIO project from a design-spec firmware target: `platformio.ini`, template entry source, `include/hermod_board.h`, `hermod.firmware.json` and README | None |
-| `brokkr_firmware_build` | Runs `pio run` on a PlatformIO project (optionally clean), returning exit code, duration, error lines and `.pio/build/<env>` firmware artifacts | PlatformIO (optional) |
+## Use it from the canvas
 
-On this machine, PlatformIO Core 6.2.0 (Python 3.14.7) has been installed in the repository's `.venv`, and verified on a minimal `native` project: `pio run -e native` passed in 13.0 s, artifact `program` 33,432 B.
+In the Hermod canvas:
 
-## Firmware project generation (M25-G)
+- The product design tab's "Generate firmware" writes the project, runs the manifest/pin check against your schematic, and records the project path and build environment.
+- The firmware panel lets you choose the environment, enable a clean build, run the build and see BUILD PASS/FAIL along with artifact name and size.
+- The debug checkpoint can run a real firmware build as part of its evidence when `firmwareBuild` is configured.
 
-`brokkr_generate_firmware` (`scripts/generate_firmware.py`) maps a design-spec firmware block to a real PlatformIO project. It writes:
+## Tools
 
-- `platformio.ini` with `[env:<target>]` (or an explicit `environment`), platform, board and framework;
-- a template entry source (`src/main.c` / `src/main.cpp`) that prints the target, pin table and tick loop;
-- `include/hermod_board.h` declaring `HERMOD_TARGET`, `HERMOD_PIN_COUNT`, `HERMOD_HAS_I2C` and the `HERMOD_PINS` table from the pin contract;
-- `hermod.firmware.json` consumed by Heimdall's `firmware.check`;
-- a short `README.md`.
+| Tool | What it returns |
+| --- | --- |
+| `brokkr_platformio_probe` | PlatformIO availability, version and resolved path |
+| `brokkr_generate_firmware` | Generated project path, environment, target, template, header, files and pin count |
+| `brokkr_firmware_build` | Exit code, duration, error lines, output tail and build artifacts |
 
-Target mapping:
+## Configuration
 
-| Target | Platform | Board | C | C++ |
-|---|---|---|---|---|
-| `native` | `native` | — | `main()` | `main()` |
-| `esp32s3` | `espressif32` | `esp32-s3-devkitc-1` | ESP-IDF `app_main` | Arduino `setup/loop` |
-| `esp32` | `espressif32` | `esp32dev` | ESP-IDF `app_main` | Arduino `setup/loop` |
-| `stm32` | `ststm32` | `nucleo_f103rb` | adjusted to C++ | Arduino `setup/loop` |
-| `rp2040` | `raspberrypi` | `pico` | adjusted to C++ | Arduino `setup/loop` |
-| `nrf52` | `nordicnrf52` | `nrf52840_dk` | adjusted to C++ | Arduino `setup/loop` |
-| `atmega` | `atmelavr` | `uno` | adjusted to C++ | Arduino `setup/loop` |
+| Field | Default | Description |
+| --- | --- | --- |
+| `pythonPath` | `HERMOD_PYTHON`, else Windows `python` / macOS-Linux `python3` | Python interpreter |
+| `scriptsDir` | Package `scripts/` | Python script directory |
+| `timeoutMs` | `600000` | Hard deadline per script (builds are slower than checks) |
+| `maxOutputBytes` | `4194304` | stdout capture limit |
+| `platformIoPath` | `PLATFORMIO_PATH` or empty | Explicit `pio` executable; empty auto-detects |
 
-The script does not run PlatformIO. It is idempotent (regenerating replaces its five files), rejects relative `outputDir`, and returns `FIRMWARE_TARGET_UNSUPPORTED` / `FIRMWARE_LANGUAGE_UNSUPPORTED` / `INVALID_FIRMWARE_SPEC` / `FIRMWARE_OUTPUT_FAILED`. Details include the resolved `environment`, `platform`, `board`, `framework`, `language`, `languageAdjusted`, `entry`, `template` (`native-main` / `espidf-main` / `arduino-main`), `header`, `mcuRef`, `features{i2c}`, absolute `outputDir`, `files[]`, total `bytes` and `pinCount`. When the pin contract declares any `i2c.*` function, the Arduino template includes and initializes `Wire`; ESP-IDF uses `app_main` with FreeRTOS delays; native prints the pin map and exits after three ticks.
+PlatformIO lookup order: explicit tool parameter → plugin `platformIoPath` → `PLATFORMIO_PATH` → repository `.venv` → `~/.platformio/penv` → `PATH`. An explicit path that does not exist returns `PIO_MISSING` without falling back.
 
-Installed-state verification: a native spec with four pins generated a 2,086 B project (5 files) whose `include/hermod_board.h` lists the pin contract, the manifest check matched 4/4 pins against the schematic, a real Brokkr build produced `.pio/build/native/program` 33,496 B in 497 ms, and running the binary printed the target, all four pins and ticks 0–2.
+## Limits
 
-## Installing PlatformIO
-
-```bash
-cd dsh-hermod-brokkr
-python3 -m venv .venv
-.venv/bin/pip install platformio     # Windows: .venv\Scripts\pip install platformio
-.venv/bin/pio --version              # PlatformIO Core, version 6.2.0
-```
-
-The script's probe order:
-
-1. Tool parameter `pioPath` / plugin config `platformIoPath` (explicit path; missing is an error, no fallback)
-2. Environment variable `PLATFORMIO_PATH`
-3. This repository's `.venv` (local development)
-4. `~/.platformio/penv` (PlatformIO installer)
-5. `PATH`, `/usr/local/bin`, `/opt/homebrew/bin`
-
-`HERMOD_PYTHON` can override the Python interpreter used by the plugin; without PlatformIO the probe returns `PIO_MISSING` and builds do not crash.
-
-## Build input / output
-
-Input:
-
-```json
-{
-  "projectDir": "/path/to/project",
-  "environment": "esp32dev",
-  "clean": false,
-  "timeoutSeconds": 600,
-  "pioPath": "/path/to/pio"
-}
-```
-
-Constraints: `projectDir` must exist and contain `platformio.ini`; `environment` must be a name declared in `[env:name]`; when omitted, the first declared environment is used. The script only constructs an argv list and never concatenates shell strings; `PLATFORMIO_DISABLE_PROGRESSBAR=1`, `PLATFORMIO_SETTING_ENABLE_TELEMETRY=false`, and a timeout terminates the whole process group.
-
-Successful output (excerpt):
-
-```json
-{
-  "passed": true,
-  "tool": "brokkr_firmware_build",
-  "library_version": "hermod-brokkr-platformio@0.1.0",
-  "evidence": [
-    { "kind": "platformio", "detail": ".venv/bin/pio (6.2.0)" },
-    { "kind": "build", "detail": "`pio run -e native` exited 0 in 13025 ms." },
-    { "kind": "artifact", "detail": "program (33432 bytes) at .../.pio/build/native/program" }
-  ],
-  "errors": [],
-  "details": {
-    "configuredEnvironments": ["native"],
-    "environment": "native",
-    "exitCode": 0,
-    "durationMs": 13025,
-    "artifacts": [{ "environment": "native", "name": "program", "bytes": 33432 }],
-    "outputTail": ["..."]
-  }
-}
-```
-
-Artifact detection: `firmware.bin`, `firmware.elf`, `firmware.hex`, `program`, `program.elf` under `.pio/build/<env>/`. If the build succeeds but no known artifact exists, an informational evidence entry is returned and it is not treated as a failure (a custom target may not produce firmware).
-
-## Error codes
-
-| Error code | Meaning |
-|---|---|
-| `PIO_MISSING` | PlatformIO Core not found (including a nonexistent explicit path) |
-| `PROJECT_NOT_FOUND` | `projectDir` is not a directory |
-| `CONFIG_MISSING` | Missing `platformio.ini` or no `[env:*]` |
-| `ENVIRONMENT_NOT_FOUND` | Environment not declared in `platformio.ini` |
-| `INVALID_BUILD_INPUT` | Invalid arguments (empty path, invalid environment name, timeout out of range, etc.) |
-| `FIRMWARE_BUILD_FAILED` | `pio run` exited non-zero; error lines go into `errors[].message` |
-| `BUILD_TIMEOUT` | Exceeded `timeoutSeconds` (default 600, max 1800) |
-
-Every invocation emits `hermod/executor-result` (`executor: "brokkr"`), and Kvasir generates B-tier "symptom → root cause → countermeasure" traces for `PIO_MISSING`, `FIRMWARE_BUILD_FAILED`, `BUILD_TIMEOUT` and others.
+- Flashing and on-device debugging require real hardware and explicit authorization and are intentionally not exposed by default.
+- Requires PlatformIO Core 6.x for real builds; project generation and manifest checks still work without it.
+- The generated firmware is a starter template for the supported targets, not a finished application.
+- The `native` environment builds and runs on the host only; embedded cross-compilation toolchains must be installed through PlatformIO.
 
 ## Development
 
-```bash
+```sh
 cd dsh-hermod-brokkr
 pnpm install
 pnpm typecheck
-pnpm test      # 18 tests: fake pio covers success/failure/clean paths, generation covers native/ESP32 mappings, templates/headers and unsupported input; a real native project is generated and built when pio exists
+pnpm test
 pnpm build
 ```
 
-Tests use `BROKKR_TEST_PIO` to specify a real pio; when not provided, the repository's `.venv/bin/pio` is used automatically (if present). Real `pio run` builds are only verified explicitly in local runs; CI uses a fake pio to stay deterministic.
-
-## Next steps
-
-- Heimdall's `firmware.build` and `debug`-stage firmware evidence are wired to Brokkr (the `hermodFirmware` service): after the manifest/pin checks pass, `pio run` is executed, the result is written to `contract.firmwareBuildResult` and participates in the gate.
-- Flashing/debugging (`pio run -t upload`, `pio device monitor`) requires explicit authorization and a real device, and is not exposed as a model tool for now.
+See [Status and limits](https://github.com/Hermod-Engine/.github/blob/main/docs/status.md) and the [documentation portal](https://hermod-engine.github.io/.github/).
