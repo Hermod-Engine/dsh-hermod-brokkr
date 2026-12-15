@@ -32,6 +32,7 @@ export interface FirmwareGenerateRequest {
     entry: string
     mcuRef?: string
     pins?: { pin: string; net: string; function?: string }[]
+    usb?: { class: string; productName?: string }
   }
   environment?: string
 }

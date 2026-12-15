@@ -343,19 +343,52 @@ describe('Brokkr tools', () => {
             { pin: '5', net: 'USB_DM', function: 'usb.dm' },
             { pin: '6', net: 'USB_DP', function: 'usb.dp' },
           ],
+          usb: { class: 'cdc', productName: 'USB Temperature Sensor' },
         },
       },
       exec(),
     )) as BrokkrResult
     expect(result.passed).toBe(true)
-    expect(result.details).toMatchObject({ features: { i2c: false, usb: true }, pinCount: 3 })
+    expect(result.details).toMatchObject({
+      features: { i2c: false, usb: true, usbClass: 'cdc' },
+      pinCount: 3,
+      usb: { class: 'cdc', productName: 'USB Temperature Sensor' },
+    })
     const header = readFileSync(join(root, 'usb/include/hermod_board.h'), 'utf8')
     expect(header).toContain('#define HERMOD_HAS_USB 1')
     expect(header).toContain('#define HERMOD_HAS_I2C 0')
+    expect(header).toContain('#define HERMOD_USB_CLASS "cdc"')
+    expect(header).toContain('#define HERMOD_USB_PRODUCT "USB Temperature Sensor"')
+    expect(header).toContain('} hermod_usb_config_t;')
+    expect(header).toContain('HERMOD_USB_CLASS,')
     expect(header).toContain('{"5", "USB_DM", "usb.dm"}')
     const source = readFileSync(join(root, 'usb/src/main.c'), 'utf8')
     expect(source).toContain('usb=%d')
     expect(source).toContain('HERMOD_HAS_USB')
+    expect(source).toContain('usb_class=%s product=%s')
+    const manifest = JSON.parse(readFileSync(join(root, 'usb/hermod.firmware.json'), 'utf8'))
+    expect(manifest.usb).toEqual({ class: 'cdc', productName: 'USB Temperature Sensor' })
+    expect(result.evidence.some((item) => item.kind === 'usb')).toBe(true)
+  })
+
+  it('rejects an invalid USB descriptor class', async () => {
+    const { tools } = setup()
+    const generate = tool(tools, 'brokkr_generate_firmware')
+    const root = mkdtempSync(join(tmpdir(), 'brokkr-fw-usb-bad-'))
+    await expect(
+      generate.execute(
+        {
+          outputDir: join(root, 'bad'),
+          firmware: {
+            language: 'c',
+            target: 'native',
+            entry: 'src/main.c',
+            usb: { class: 'audio' },
+          },
+        },
+        exec(),
+      ),
+    ).rejects.toThrow(/must be one of \["cdc","hid"\]/)
   })
 
   it('reports unsupported firmware targets and languages', async () => {

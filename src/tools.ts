@@ -95,7 +95,7 @@ export function createFirmwareGenerateTool(deps: BrokkrToolDeps): ToolDefinition
   return defineTool({
     name: 'brokkr_generate_firmware',
     description:
-      'Generate a deterministic PlatformIO project from a design-spec firmware target: platformio.ini, a C/C++ template entry, a generated include/hermod_board.h pin/feature header, hermod.firmware.json and a README. Supports native, ESP32/ESP32-S3 (ESP-IDF for C, Arduino for C++), and Arduino targets for STM32/RP2040/nRF52/ATmega. Does not run PlatformIO; FIRMWARE_TARGET_UNSUPPORTED / FIRMWARE_LANGUAGE_UNSUPPORTED are structured results.',
+      'Generate a deterministic PlatformIO project from a design-spec firmware target: platformio.ini, a C/C++ template entry, a generated include/hermod_board.h pin/feature/USB-descriptor header, hermod.firmware.json and a README. Supports native, ESP32/ESP32-S3 (ESP-IDF for C, Arduino for C++), and Arduino targets for STM32/RP2040/nRF52/ATmega. Does not run PlatformIO; FIRMWARE_TARGET_UNSUPPORTED / FIRMWARE_LANGUAGE_UNSUPPORTED are structured results.',
     parameters: {
       outputDir: {
         type: 'string',
@@ -140,6 +140,15 @@ export function createFirmwareGenerateTool(deps: BrokkrToolDeps): ToolDefinition
               },
             },
           },
+          usb: {
+            type: 'object',
+            description: 'Optional USB device descriptor skeleton (class cdc|hid and productName).',
+            additionalProperties: false,
+            properties: {
+              class: { type: 'string', required: true, enum: ['cdc', 'hid'] },
+              productName: { type: 'string' },
+            },
+          },
         },
       },
       environment: {
@@ -163,6 +172,7 @@ export function createFirmwareGenerateTool(deps: BrokkrToolDeps): ToolDefinition
               ? {}
               : { mcuRef: args.firmware.mcuRef }),
             ...(args.firmware.pins === undefined ? {} : { pins: args.firmware.pins }),
+            ...(args.firmware.usb === undefined ? {} : { usb: args.firmware.usb }),
           },
           ...(args.environment === undefined ? {} : { environment: args.environment }),
         },

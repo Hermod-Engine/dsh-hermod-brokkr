@@ -12,7 +12,7 @@ Brokkr 把你的设计规格变成可直接构建的 PlatformIO 固件工程，�
 
 - **生成完整固件工程。** Brokkr 按设计规格在 `$DSH_HOME/hermod-designs/<canvas>/firmware` 下写出 `platformio.ini`、入口源文件、`hermod.firmware.json`、`include/hermod_board.h` 与 README。
 - **匹配目标平台。** 支持 native、ESP32、ESP32-S3 与 Arduino 目标及相应的 platform/board/framework 配置；C/C++ 偏好会自动调整并报告。`native` 模板打印引脚表与 tick 循环，ESP-IDF 使用 `app_main` + FreeRTOS 延时，Arduino 在存在 I²C 引脚时打印 Serial 并调用 `Wire.begin()`。
-- **让固件与硬件保持一致。** 生成的头文件暴露 `HERMOD_TARGET`、`HERMOD_PIN_COUNT`、`HERMOD_HAS_I2C`、`HERMOD_HAS_USB` 与 `HERMOD_PINS` 表。清单声明 `mcuRef` 与 `pins[]`，Heimdall 会对照原理图网表校验（`pinCheck`：matched / mismatched / missing / unused）。
+- **让固件与硬件保持一致。** 生成的头文件暴露 `HERMOD_TARGET`、`HERMOD_PIN_COUNT`、`HERMOD_HAS_I2C`、`HERMOD_HAS_USB`、USB 描述符骨架（`HERMOD_USB_CLASS`、`HERMOD_USB_PRODUCT`、`HERMOD_USB`）与 `HERMOD_PINS` 表。清单声明 `mcuRef` 与 `pins[]`，Heimdall 会对照原理图网表校验（`pinCheck`：matched / mismatched / missing / unused）。
 - **运行真实构建。** `brokkr_firmware_build` 校验工程、`[env:*]` 配置与超时后，以参数列表（从不拼接 shell）执行 `pio run`，禁用进度条与遥测，超时结束整个进程组，并返回退出码、耗时、错误行、输出尾部与 `.pio/build/<env>` 产物。
 - **返回结构化结果。** 每次构建都会发出 `hermod/executor-result` 事件用于本地留痕，错误码清晰明确，如 `PIO_MISSING`、`ENVIRONMENT_NOT_FOUND`、`FIRMWARE_BUILD_FAILED` 与 `BUILD_TIMEOUT`。
 
