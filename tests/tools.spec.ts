@@ -326,6 +326,38 @@ describe('Brokkr tools', () => {
     expect(pinlessHeader).toContain('No pin contract declared')
   })
 
+  it('exposes USB feature flags and pins in generated headers and templates', async () => {
+    const { tools } = setup()
+    const generate = tool(tools, 'brokkr_generate_firmware')
+    const root = mkdtempSync(join(tmpdir(), 'brokkr-fw-usb-'))
+    const result = (await generate.execute(
+      {
+        outputDir: join(root, 'usb'),
+        firmware: {
+          language: 'c',
+          target: 'native',
+          entry: 'src/main.c',
+          mcuRef: 'U2',
+          pins: [
+            { pin: '1', net: '+3V3', function: 'power.vdd' },
+            { pin: '5', net: 'USB_DM', function: 'usb.dm' },
+            { pin: '6', net: 'USB_DP', function: 'usb.dp' },
+          ],
+        },
+      },
+      exec(),
+    )) as BrokkrResult
+    expect(result.passed).toBe(true)
+    expect(result.details).toMatchObject({ features: { i2c: false, usb: true }, pinCount: 3 })
+    const header = readFileSync(join(root, 'usb/include/hermod_board.h'), 'utf8')
+    expect(header).toContain('#define HERMOD_HAS_USB 1')
+    expect(header).toContain('#define HERMOD_HAS_I2C 0')
+    expect(header).toContain('{"5", "USB_DM", "usb.dm"}')
+    const source = readFileSync(join(root, 'usb/src/main.c'), 'utf8')
+    expect(source).toContain('usb=%d')
+    expect(source).toContain('HERMOD_HAS_USB')
+  })
+
   it('reports unsupported firmware targets and languages', async () => {
     const { tools } = setup()
     const generate = tool(tools, 'brokkr_generate_firmware')
