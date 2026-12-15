@@ -95,7 +95,7 @@ export function createFirmwareGenerateTool(deps: BrokkrToolDeps): ToolDefinition
   return defineTool({
     name: 'brokkr_generate_firmware',
     description:
-      'Generate a deterministic PlatformIO project from a design-spec firmware target: platformio.ini, a C/C++ template entry, a generated include/hermod_board.h pin/feature/USB-descriptor header, hermod.firmware.json and a README. Supports native, ESP32/ESP32-S3 (ESP-IDF for C, Arduino for C++), and Arduino targets for STM32/RP2040/nRF52/ATmega. Does not run PlatformIO; FIRMWARE_TARGET_UNSUPPORTED / FIRMWARE_LANGUAGE_UNSUPPORTED are structured results.',
+      'Generate a deterministic PlatformIO project from a design-spec firmware target: platformio.ini, a C/C++ template entry, a generated include/hermod_board.h pin/feature/USB-descriptor/I2C-device header, hermod.firmware.json and a README. Supports native, ESP32/ESP32-S3 (ESP-IDF for C, Arduino for C++), and Arduino targets for STM32/RP2040/nRF52/ATmega. Does not run PlatformIO; FIRMWARE_TARGET_UNSUPPORTED / FIRMWARE_LANGUAGE_UNSUPPORTED are structured results.',
     parameters: {
       outputDir: {
         type: 'string',
@@ -149,6 +149,20 @@ export function createFirmwareGenerateTool(deps: BrokkrToolDeps): ToolDefinition
               productName: { type: 'string' },
             },
           },
+          i2cDevices: {
+            type: 'array',
+            description:
+              'Optional I2C device table written to the manifest and header (address 0x08-0x77, unique).',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                blockId: { type: 'string', required: true },
+                kind: { type: 'string', required: true },
+                address: { type: 'integer', required: true },
+              },
+            },
+          },
         },
       },
       environment: {
@@ -173,6 +187,9 @@ export function createFirmwareGenerateTool(deps: BrokkrToolDeps): ToolDefinition
               : { mcuRef: args.firmware.mcuRef }),
             ...(args.firmware.pins === undefined ? {} : { pins: args.firmware.pins }),
             ...(args.firmware.usb === undefined ? {} : { usb: args.firmware.usb }),
+            ...(args.firmware.i2cDevices === undefined
+              ? {}
+              : { i2cDevices: args.firmware.i2cDevices }),
           },
           ...(args.environment === undefined ? {} : { environment: args.environment }),
         },

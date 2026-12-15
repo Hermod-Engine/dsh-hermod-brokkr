@@ -391,6 +391,68 @@ describe('Brokkr tools', () => {
     ).rejects.toThrow(/must be one of \["cdc","hid"\]/)
   })
 
+  it('writes the I2C device table and deterministic sensor scaffold', async () => {
+    const { tools } = setup()
+    const generate = tool(tools, 'brokkr_generate_firmware')
+    const root = mkdtempSync(join(tmpdir(), 'brokkr-fw-i2c-'))
+    const result = (await generate.execute(
+      {
+        outputDir: join(root, 'i2c'),
+        firmware: {
+          language: 'c',
+          target: 'native',
+          entry: 'src/main.c',
+          pins: [
+            { pin: '3', net: 'SDA', function: 'i2c.sda' },
+            { pin: '4', net: 'SCL', function: 'i2c.scl' },
+          ],
+          i2cDevices: [
+            { blockId: 'sensor-temperature', kind: 'temperature', address: 0x48 },
+            { blockId: 'sensor-humidity', kind: 'humidity', address: 0x40 },
+          ],
+        },
+      },
+      exec(),
+    )) as BrokkrResult
+    expect(result.passed).toBe(true)
+    expect(result.details).toMatchObject({
+      features: { i2c: true, i2cDeviceCount: 2 },
+      i2cDevices: [
+        { blockId: 'sensor-temperature', kind: 'temperature', address: 0x48 },
+        { blockId: 'sensor-humidity', kind: 'humidity', address: 0x40 },
+      ],
+    })
+    const header = readFileSync(join(root, 'i2c/include/hermod_board.h'), 'utf8')
+    expect(header).toContain('#define HERMOD_I2C_DEVICE_COUNT 2')
+    expect(header).toContain('{"sensor-temperature", "temperature", 0x48u}')
+    expect(header).toContain('hermod_i2c_device_t;')
+    const source = readFileSync(join(root, 'i2c/src/main.c'), 'utf8')
+    expect(source).toContain('i2c device %s kind=%s addr=0x%02X')
+    expect(source).toContain('sample %s=%.2f')
+    expect(source).toContain('hermod_demo_value')
+    const manifest = JSON.parse(readFileSync(join(root, 'i2c/hermod.firmware.json'), 'utf8'))
+    expect(manifest.i2cDevices).toHaveLength(2)
+    expect(result.evidence.some((item) => item.kind === 'i2c')).toBe(true)
+
+    const bad = (await generate.execute(
+      {
+        outputDir: join(root, 'bad'),
+        firmware: {
+          language: 'c',
+          target: 'native',
+          entry: 'src/main.c',
+          i2cDevices: [
+            { blockId: 'a', kind: 'temperature', address: 0x48 },
+            { blockId: 'b', kind: 'humidity', address: 0x48 },
+          ],
+        },
+      },
+      exec(),
+    )) as BrokkrResult
+    expect(bad.passed).toBe(false)
+    expect(bad.errors[0]?.code).toBe('INVALID_FIRMWARE_SPEC')
+  })
+
   it('reports unsupported firmware targets and languages', async () => {
     const { tools } = setup()
     const generate = tool(tools, 'brokkr_generate_firmware')
