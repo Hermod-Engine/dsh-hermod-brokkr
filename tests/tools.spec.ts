@@ -352,6 +352,11 @@ describe('Brokkr tools', () => {
     expect(result.details).toMatchObject({
       features: { i2c: false, usb: true, usbClass: 'cdc' },
       pinCount: 3,
+      files: expect.arrayContaining([
+        expect.objectContaining({ name: 'include/hermod_usb_descriptor.h' }),
+      ]),
+      descriptorHeader: 'include/hermod_usb_descriptor.h',
+      usbDescriptor: { kind: 'cdc', baud: 115200, dataBits: 8, parity: 'N', stopBits: 1 },
       usb: { class: 'cdc', productName: 'USB Temperature Sensor' },
     })
     const header = readFileSync(join(root, 'usb/include/hermod_board.h'), 'utf8')
@@ -370,6 +375,66 @@ describe('Brokkr tools', () => {
     const manifest = JSON.parse(readFileSync(join(root, 'usb/hermod.firmware.json'), 'utf8'))
     expect(manifest.usb).toEqual({ class: 'cdc', productName: 'USB Temperature Sensor' })
     expect(result.evidence.some((item) => item.kind === 'usb')).toBe(true)
+    expect(result.evidence).toEqual(
+      expect.arrayContaining([
+        {
+          kind: 'usb_descriptor',
+          detail: 'cdc 115200 8N1 (include/hermod_usb_descriptor.h)',
+        },
+      ]),
+    )
+    const descriptor = readFileSync(join(root, 'usb/include/hermod_usb_descriptor.h'), 'utf8')
+    expect(descriptor).toContain('#define HERMOD_USB_DESCRIPTOR_KIND "cdc"')
+    expect(descriptor).toContain('#define HERMOD_USB_CDC_BAUD 115200u')
+    expect(descriptor).toContain('HERMOD_USB_CDC = {')
+    expect(readFileSync(join(root, 'usb/src/main.c'), 'utf8')).toContain(
+      'usb_descriptor kind=%s baud=%u',
+    )
+  })
+
+  it('generates a vendor-defined HID report descriptor for HID devices', async () => {
+    const { tools } = setup()
+    const generate = tool(tools, 'brokkr_generate_firmware')
+    const root = mkdtempSync(join(tmpdir(), 'brokkr-fw-hid-'))
+    const result = (await generate.execute(
+      {
+        outputDir: join(root, 'hid'),
+        firmware: {
+          language: 'c',
+          target: 'native',
+          entry: 'src/main.c',
+          pins: [
+            { pin: '5', net: 'USB_DM', function: 'usb.dm' },
+            { pin: '6', net: 'USB_DP', function: 'usb.dp' },
+          ],
+          usb: { class: 'hid', productName: 'USB HID Sensor' },
+        },
+      },
+      exec(),
+    )) as BrokkrResult
+    expect(result.passed).toBe(true)
+    expect(result.details).toMatchObject({
+      usbDescriptor: { kind: 'hid', reportBytes: 64, descriptorLength: 33 },
+      features: { usbClass: 'hid' },
+    })
+    const descriptor = readFileSync(join(root, 'hid/include/hermod_usb_descriptor.h'), 'utf8')
+    expect(descriptor).toContain('#define HERMOD_USB_DESCRIPTOR_KIND "hid"')
+    expect(descriptor).toContain('#define HERMOD_HID_REPORT_BYTES 64u')
+    expect(descriptor).toContain('#define HERMOD_HID_REPORT_DESCRIPTOR_LENGTH 33u')
+    expect(descriptor).toContain('0x06, 0x00, 0xFF, 0x09,')
+    expect(descriptor).toContain('0x95, 0x40,')
+    expect(descriptor).toContain('0xC0,')
+    const source = readFileSync(join(root, 'hid/src/main.c'), 'utf8')
+    expect(source).toContain('#include "hermod_usb_descriptor.h"')
+    expect(source).toContain('usb_descriptor kind=%s report_bytes=%u descriptor_length=%u')
+    expect(result.evidence).toEqual(
+      expect.arrayContaining([
+        {
+          kind: 'usb_descriptor',
+          detail: 'hid 64 B report (include/hermod_usb_descriptor.h)',
+        },
+      ]),
+    )
   })
 
   it('rejects an invalid USB descriptor class', async () => {
