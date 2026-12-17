@@ -222,6 +222,7 @@ def header_for(target, pins, usb=None, i2c_devices=None):
         f"#define HERMOD_HAS_USB {has_usb}",
         f"#define HERMOD_USB_CLASS {c_quote(usb_class)}",
         f"#define HERMOD_USB_PRODUCT {c_quote(usb_product)}",
+        '#define HERMOD_FRAME_PROTOCOL "hermod-frame@1"',
         f"#define HERMOD_I2C_DEVICE_COUNT {len(devices)}",
         "",
         "typedef struct {",
@@ -317,12 +318,53 @@ HERMOD_I2C_PRINT_PLACEHOLDER = (
 
 HERMOD_I2C_SAMPLE_PLACEHOLDER = (
     "#if HERMOD_I2C_DEVICE_COUNT > 0\n"
-    "        for (int index = 0; index < HERMOD_I2C_DEVICE_COUNT; index++) {\n"
-    '            if (strcmp(HERMOD_I2C_DEVICES[index].kind, "display") == 0) continue;\n'
-    '            printf("sample %s=%.2f\\n", HERMOD_I2C_DEVICES[index].kind,\n'
-    "                   hermod_demo_value(HERMOD_I2C_DEVICES[index].kind, tick));\n"
-    "        }\n"
+    "        hermod_print_frame((unsigned)tick);\n"
     "#endif\n"
+)
+
+HERMOD_FRAME_HELPER_PRINTF = (
+    "static void hermod_print_frame(unsigned seq) {\n"
+    "#if HERMOD_I2C_DEVICE_COUNT > 0\n"
+    '    printf("HERMOD_FRAME v1 seq=%u usb=%s product=\\"%s\\" samples=", seq,\n'
+    "           HERMOD_USB.usb_class, HERMOD_USB.product_name);\n"
+    "    int first = 1;\n"
+    "    for (int index = 0; index < HERMOD_I2C_DEVICE_COUNT; index++) {\n"
+    '        if (strcmp(HERMOD_I2C_DEVICES[index].kind, "display") == 0) continue;\n'
+    '        printf("%s%s=%.2f", first ? "" : ";", HERMOD_I2C_DEVICES[index].kind,\n'
+    "               hermod_demo_value(HERMOD_I2C_DEVICES[index].kind, (int)seq));\n"
+    "        first = 0;\n"
+    "    }\n"
+    '    printf("\\n");\n'
+    "#else\n"
+    "    (void)seq;\n"
+    "#endif\n"
+    "}\n\n"
+)
+
+HERMOD_FRAME_HELPER_SERIAL = (
+    "static void hermod_print_frame(unsigned seq) {\n"
+    "#if HERMOD_I2C_DEVICE_COUNT > 0\n"
+    '    Serial.print("HERMOD_FRAME v1 seq=");\n'
+    "    Serial.print(seq);\n"
+    '    Serial.print(" usb=");\n'
+    "    Serial.print(HERMOD_USB.usb_class);\n"
+    '    Serial.print(" product=\\"");\n'
+    "    Serial.print(HERMOD_USB.product_name);\n"
+    '    Serial.print("\\" samples=");\n'
+    "    int first = 1;\n"
+    "    for (int index = 0; index < HERMOD_I2C_DEVICE_COUNT; index++) {\n"
+    '        if (strcmp(HERMOD_I2C_DEVICES[index].kind, "display") == 0) continue;\n'
+    '        if (!first) Serial.print(";");\n'
+    "        Serial.print(HERMOD_I2C_DEVICES[index].kind);\n"
+    '        Serial.print("=");\n'
+    "        Serial.print(hermod_demo_value(HERMOD_I2C_DEVICES[index].kind, (int)seq), 2);\n"
+    "        first = 0;\n"
+    "    }\n"
+    "    Serial.println();\n"
+    "#else\n"
+    "    (void)seq;\n"
+    "#endif\n"
+    "}\n\n"
 )
 
 
@@ -346,6 +388,7 @@ def source_for(kind, target, entry, name):
             + "#endif\n"
             + "}\n\n"
             + HERMOD_DEMO_VALUE_PLACEHOLDER
+            + HERMOD_FRAME_HELPER_PRINTF
             + "int main(void) {\n"
             + '    printf("Hermod firmware: target=%s pins=%d usb=%d\\n", HERMOD_TARGET, HERMOD_PIN_COUNT, HERMOD_HAS_USB);\n'
             + "#if HERMOD_HAS_USB\n"
@@ -377,6 +420,7 @@ def source_for(kind, target, entry, name):
             + "#endif\n"
             + "}\n\n"
             + HERMOD_DEMO_VALUE_PLACEHOLDER
+            + HERMOD_FRAME_HELPER_PRINTF
             + "void app_main(void) {\n"
             + '    printf("Hermod firmware: target=%s pins=%d usb=%d\\n", HERMOD_TARGET, HERMOD_PIN_COUNT, HERMOD_HAS_USB);\n'
             + "#if HERMOD_HAS_USB\n"
@@ -413,6 +457,7 @@ def source_for(kind, target, entry, name):
             + "#endif\n"
             + "}\n\n"
             + HERMOD_DEMO_VALUE_PLACEHOLDER
+            + HERMOD_FRAME_HELPER_SERIAL
             + "void setup() {\n"
             + "    Serial.begin(115200);\n"
             + '    Serial.print("Hermod firmware: target=");\n'
@@ -445,16 +490,11 @@ def source_for(kind, target, entry, name):
             + "void loop() {\n"
             + "    static unsigned long tick = 0;\n"
             + '    Serial.print("tick ");\n'
-            + "    Serial.println(tick++);\n"
+            + "    Serial.println(tick);\n"
             + "#if HERMOD_I2C_DEVICE_COUNT > 0\n"
-            + "    for (int index = 0; index < HERMOD_I2C_DEVICE_COUNT; index++) {\n"
-            + '        if (strcmp(HERMOD_I2C_DEVICES[index].kind, "display") == 0) continue;\n'
-            + '        Serial.print("sample ");\n'
-            + "        Serial.print(HERMOD_I2C_DEVICES[index].kind);\n"
-            + '        Serial.print("=");\n'
-            + "        Serial.println(hermod_demo_value(HERMOD_I2C_DEVICES[index].kind, (int)(tick - 1)), 2);\n"
-            + "    }\n"
+            + "    hermod_print_frame((unsigned)tick);\n"
             + "#endif\n"
+            + "    tick++;\n"
             + "    delay(1000);\n"
             + "}\n"
         )
@@ -607,7 +647,13 @@ def main() -> int:
             if firmware["usb"] is not None
             else ""
         )
-        + "\n\nGenerated deterministically by `brokkr_generate_firmware`; "
+        + "\n\n## USB CDC sample frame protocol\n\n"
+        "Each sensor tick prints one line in the stable `hermod-frame@1` format:\n\n"
+        "`HERMOD_FRAME v1 seq=<n> usb=<cdc|hid|none> product=\"<name>\" samples=<kind>=<value>;...`\n\n"
+        "Display devices are omitted from `samples`; `hermod_board.h` exposes "
+        "`HERMOD_FRAME_PROTOCOL` and `HERMOD_USB`. Native and ESP-IDF templates "
+        "emit three/free-running frames; the Arduino template emits one per loop.\n\n"
+        "Generated deterministically by `brokkr_generate_firmware`; "
         "edit the entry source or regenerate from a changed design spec.\n"
     )
 
@@ -648,6 +694,7 @@ def main() -> int:
             "mcuRef": firmware["mcuRef"],
             "usb": firmware["usb"],
             "i2cDevices": firmware["i2cDevices"],
+            "frameProtocol": "hermod-frame@1",
             "features": {
                 "i2c": has_i2c,
                 "usb": has_usb,

@@ -359,6 +359,7 @@ describe('Brokkr tools', () => {
     expect(header).toContain('#define HERMOD_HAS_I2C 0')
     expect(header).toContain('#define HERMOD_USB_CLASS "cdc"')
     expect(header).toContain('#define HERMOD_USB_PRODUCT "USB Temperature Sensor"')
+    expect(header).toContain('#define HERMOD_FRAME_PROTOCOL "hermod-frame@1"')
     expect(header).toContain('} hermod_usb_config_t;')
     expect(header).toContain('HERMOD_USB_CLASS,')
     expect(header).toContain('{"5", "USB_DM", "usb.dm"}')
@@ -417,6 +418,7 @@ describe('Brokkr tools', () => {
     expect(result.passed).toBe(true)
     expect(result.details).toMatchObject({
       features: { i2c: true, i2cDeviceCount: 2 },
+      frameProtocol: 'hermod-frame@1',
       i2cDevices: [
         { blockId: 'sensor-temperature', kind: 'temperature', address: 0x48 },
         { blockId: 'sensor-humidity', kind: 'humidity', address: 0x40 },
@@ -428,7 +430,8 @@ describe('Brokkr tools', () => {
     expect(header).toContain('hermod_i2c_device_t;')
     const source = readFileSync(join(root, 'i2c/src/main.c'), 'utf8')
     expect(source).toContain('i2c device %s kind=%s addr=0x%02X')
-    expect(source).toContain('sample %s=%.2f')
+    expect(source).toContain('HERMOD_FRAME v1 seq=%u usb=%s product=')
+    expect(source).toContain('hermod_print_frame')
     expect(source).toContain('hermod_demo_value')
     const manifest = JSON.parse(readFileSync(join(root, 'i2c/hermod.firmware.json'), 'utf8'))
     expect(manifest.i2cDevices).toHaveLength(2)
